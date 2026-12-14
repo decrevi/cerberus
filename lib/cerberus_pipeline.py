@@ -5,7 +5,6 @@
 
 
 import os
-import re
 import shutil
 import subprocess
 import urllib.request as request
@@ -52,6 +51,66 @@ def logTime(dirout, host, funcName, path, timed):
     with open(f'{dirout}/time.tsv', 'a+') as outTime:
         print(host, now, timed, funcName, path, file=outTime, sep='\t')
     return
+
+
+# KOFam databases are loaded twice (see cerberus_hmm.loadHMMs): '<name>_KEGG' and
+# '<name>_FOAM' share one HMM file but use different lookup tables. The HMMs are
+# searched once, under the KEGG name, and the results filtered with both tables.
+def foam_twin(hmm:str, dbHMM:dict):
+    '''Return the '<name>_FOAM' database paired with a '<name>_KEGG' one, else None.'''
+    if hmm.endswith("_KEGG"):
+        foam = hmm.removesuffix("_KEGG") + "_FOAM"
+        if foam in dbHMM:
+            return foam
+    return None
+
+def is_foam_twin(hmm:str, dbHMM:dict):
+    '''True for a '<name>_FOAM' database whose '<name>_KEGG' twin is also loaded.'''
+    return hmm.endswith("_FOAM") and hmm.removesuffix("_FOAM") + "_KEGG" in dbHMM
+
+
+def concat_files(parts:list, outfile:Path):
+    '''Concatenate files (sorted by name) into outfile, written atomically.'''
+    outfile.parent.mkdir(parents=True, exist_ok=True)
+    tmpfile = outfile.with_suffix('.tmp')
+    with tmpfile.open('wb') as writer:
+        for part in sorted(parts):
+            with open(part, 'rb') as reader:
+                shutil.copyfileobj(reader, writer)
+    tmpfile.replace(outfile)
+    return outfile
+
+
+def split_grouped_hits(parts:list, groupIndex:dict, outfiles:dict):
+    '''Split hmmsearch results of the grouped protein file back into one file per sample.
+    groupIndex maps protein name -> sample, outfiles maps sample -> output path.
+    Every sample gets a file, even if it had no hits.'''
+    writers = dict()
+    try:
+        for sample,outfile in outfiles.items():
+            outfile.parent.mkdir(parents=True, exist_ok=True)
+            writers[sample] = outfile.open('w')
+        for part in sorted(parts):
+            with open(part) as reader:
+                for line in reader:
+                    writers[groupIndex[line.split('\t', 1)[0]]].write(line)
+    finally:
+        for writer in writers.values():
+            writer.close()
+    return outfiles
+
+
+# Sample keys are '<gene caller>_<file name>'; the merged tables drop the prefix
+SAMPLE_PREFIXES = ("FragGeneScan_", "prodigalgv_", "prodigal_", "phanotate_", "Protein_")
+
+def sample_names(keys) -> dict:
+    '''Map sample keys to display names without the gene-caller prefix.
+    Keys whose short name would collide (e.g. prodigal_X and FragGeneScan_X) keep the full key.'''
+    short = dict()
+    for key in keys:
+        short[key] = next((key.removeprefix(p) for p in SAMPLE_PREFIXES if key.startswith(p)), key)
+    taken = [name for name in short.values()]
+    return {key: name if taken.count(name) == 1 else key for key,name in short.items()}
 
 
 
@@ -126,12 +185,19 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 
 
 	# Step 8 Protein Entry Point
-	groupORF = 0
 	if amino:
 		set_add(step_curr, 8, "STEP 8: HMMER Search")
 		for key,value in amino.items():
 			pipeline[hydra.put('findORF_', value)] = key
-			groupORF += 1
+
+	# Grouped option: every sample reaches the findORF_ step once, wait for all of them.
+	# (QC jobs share their sample's key, so count distinct keys.)
+	groupORF = len(set(pipeline.values()))
+	grouped_keys = set()
+	grouped_faa = Path(outpath, 'grouped', 'grouped.faa')
+	if config['GROUPED']:
+		grouped_faa.parent.mkdir(parents=True, exist_ok=True)
+		grouped_faa.unlink(missing_ok=True)
 
 	# Step 9 Rollup Entry Point
 	hmm_tsv = dict()
@@ -152,10 +218,22 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 	hmmRollup = {}
 	hmmCounts = {}
 
-	re_KEGG = re.compile(r'KEGG')
-
 	#TODO: Optimize this for PyHMMER, taking into account available CPUs/requested jobs
-	hmmer_cpus = 4
+	hmmer_cpus = min(4, config['CPUS'])
+
+	def schedule_filters(hmm, key):
+		'''Queue filterHMM for one sample's hmmsearch results, and for the
+		FOAM twin of a KOFam KEGG search (same HMMs, FOAM lookup table).'''
+		tsv_out = Path(outpath, STEP[8], key, f"{hmm}-{key}.tsv")
+		set_add(step_curr, 8.1, "STEP 8: Filtering HMMER results")
+		tsv_filtered = Path(outpath, STEP[8], key, f"filtered-{hmm}.tsv")
+		pipeline[cerberus_hmm.filterHMM.remote(tsv_out, tsv_filtered, dbHMM[hmm], config['REPLACE'])] = f"{hmm}/{key}"
+		hmm_foam = foam_twin(hmm, dbHMM)
+		if hmm_foam:
+			tsv_out_foam = Path(outpath, STEP[8], key, f"{hmm_foam}-{key}.tsv")
+			shutil.copyfile(tsv_out, tsv_out_foam)
+			tsv_filtered_foam = Path(outpath, STEP[8], key, f"filtered-{hmm_foam}.tsv")
+			pipeline[cerberus_hmm.filterHMM.remote(tsv_out_foam, tsv_filtered_foam, dbHMM[hmm_foam], config['REPLACE'])] = f"{hmm_foam}/{key}"
 	while pipeline:
 		ready,queue = hydra.wait(pipeline, timeout=1)
 		if not ready:
@@ -211,159 +289,80 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 				pipeline[cerberus_genecall.findORF_phanotate.remote(fasta[key], config, Path(outpath, STEP[7], key), config['META'])] = key
 			groupORF += 1
 		if func.startswith("findORF_"):
+			orfs_found = True
 			if not value:
 				print("ERROR: error from ORF caller")
-				continue
-			# fail if amino file is empty
-			if Path(value).stat().st_size == 0:
+				orfs_found = False
+			elif Path(value).stat().st_size == 0:
 				print("WARNING: no ORFs found in:", key, value)
-				continue
+				orfs_found = False
 			#TODO: Check for duplicate headers in amino acids
 			#      This causes an issue with the GFF and summary files
 			if config['GROUPED']:
 				#TODO: Remove GROUPED option?
-				amino[key] = value
 				groupORF -= 1
-				if not Path(outpath, 'grouped').exists():
-					Path(outpath, 'grouped').mkdir(parents=True, exist_ok=True)
-				outfile = Path(outpath, 'grouped', 'grouped.faa')
-				Path(outpath, STEP[8], key).mkdir(parents=True, exist_ok=True)
-				with outfile.open('a') as writer, Path(value).open() as reader:
-					for line in reader:
-						writer.write(line)
-						if line.startswith('>'):
-							name = line[1:].rstrip().split()[0]
-							if name in groupIndex:
-								print("WARNING: Duplicate header:", name)
-							groupIndex[name] = key
-				if groupORF > 0:
+				if orfs_found:
+					amino[key] = value
+					grouped_keys.add(key)
+					with grouped_faa.open('a') as writer, Path(value).open() as reader:
+						for line in reader:
+							writer.write(line)
+							if line.startswith('>'):
+								name = line[1:].rstrip().split()[0]
+								if name in groupIndex:
+									print("WARNING: Duplicate header:", name)
+								groupIndex[name] = key
+				if groupORF > 0 or not grouped_keys:
 					continue #Continue until all ORFs are done
-				value = outfile
+				value = grouped_faa
 				key = "grouped"
+			elif not orfs_found:
+				continue
 			set_add(step_curr, 8, "STEP 8: HMMER Search")
 			amino[key] = value
+			chunks = None
 			if config['CHUNKER'] > 0:
-				chunks = Chunker.create_chunks(amino[key], Path(outpath, 'chunks', key), f"{config['CHUNKER']}M", '>')
-				for hmm in dbHMM.items():
-					if hmm[0].endswith("FOAM"):
-						continue
-					outfile = Path(outpath, STEP[8], key, f'{hmm[0]}-{key}.tsv')
-					if not config['REPLACE'] and outfile.exists():
-						pipeline[hydra.put("searchHMM", [str(outfile)])] = [f"{hmm[0]}/{key}"]
-						continue
-					chunkCount = 1
-					for chunk in chunks:
-						key_chunk = f'chunk-{hmm[0]}-{chunkCount}-{len(chunks)}_{key}'
-						key_name = f'chunk-{chunkCount}-{len(chunks)}_{key}'
-						chunkCount += 1
-						#TODO:Fix this after update to hmmSearch
-						pipeline[cerberus_hmm.searchHMM.options(num_cpus=hmmer_cpus).remote(
-												value, config['EVALUE'], config['MINSCORE'], hmm[1], outfile, hmmer_cpus)] = hmm_key
-												#{key_name:chunk}, config, Path(outpath, STEP[8], key), hmm, 4)] = [key_chunk]
-			else: # Chunker not enabled
-				for hmm in dbHMM.items():
-					if hmm[0].endswith("FOAM"):
-						continue
-					outfile = Path(outpath, STEP[8], key, f'{hmm[0]}-{key}.tsv')
-					if not config['REPLACE'] and outfile.exists():
-						pipeline[hydra.put("searchHMM", str(outfile))] = f"{hmm[0]}/{key}"
-						continue
-					hmm_key = f"{hmm[0]}/{key}"
+				chunks = Chunker.create_chunks(value, Path(outpath, 'chunks', key), f"{config['CHUNKER']}M", '>')
+			for hmm,hmm_path in dbHMM.items():
+				if is_foam_twin(hmm, dbHMM):
+					continue # searched with its KEGG twin, see schedule_filters()
+				outfile = Path(outpath, STEP[8], key, f'{hmm}-{key}.tsv')
+				if not config['REPLACE'] and outfile.exists():
+					pipeline[hydra.put("searchHMM", str(outfile))] = f"{hmm}/{key}"
+				elif chunks is None:
 					pipeline[cerberus_hmm.searchHMM.options(num_cpus=hmmer_cpus).remote(
-															value, config['EVALUE'], config['MINSCORE'], hmm[1], outfile, hmmer_cpus)] = hmm_key
-															#{key:value}, config, Path(outpath, STEP[8]), hmm, 4)] = [hmm_key]
+						value, config['EVALUE'], config['MINSCORE'], hmm_path, outfile, hmmer_cpus)] = f"{hmm}/{key}"
+				else:
+					for chunk in chunks:
+						chunk_out = Path(outpath, STEP[8], key, "chunks", f"{hmm}-{Path(chunk).stem}.tsv")
+						pipeline[cerberus_hmm.searchHMM.options(num_cpus=hmmer_cpus).remote(
+							Path(chunk), config['EVALUE'], config['MINSCORE'], hmm_path, chunk_out, hmmer_cpus)] = ("chunk", hmm, key, len(chunks))
 		if func.startswith('searchHMM'):
-			#TODO: This whole section needs reworking to remove redundant code, and improve grouped option
 			if value is None:
 				print("Error with hmmsearch")
 				continue
-			keys = key
-#			for key,tsv_file in zip(keys,value):
-			tsv_file = value
-			match = re.search(r"^chunk-([A-Za-z_]+)-(\d+)-(\d+)_(.+)", str(key))
-			if match: # Matches if the keys are part of chunks
-				hmm,i,l,key = match.groups()
-				hmm_key = f"{hmm}-{key}"
-				if hmm_key not in dictChunks:
-					dictChunks[hmm_key] = list()
-				dictChunks[hmm_key].append(tsv_file)
-				if len(dictChunks[hmm_key]) == int(l):
-					# All chunks of a file have returned
-					if config['GROUPED']:
-						key_set = set()
-						# Split the grouped file into their own hmm_tsv files
-						for item in sorted(dictChunks[hmm_key]):
-							with open(item) as reader:
-								for line in reader:
-									name = line.split()[0]
-									k = groupIndex[name]
-									key_set.add(k)
-									tsv_out = Path(outpath, STEP[8], k, f"{hmm}-{k}.tsv")
-									with tsv_out.open('a') as writer:
-										writer.write(line)
-									if re_KEGG.search(str(tsv_out)):
-										tsv_out_foam = tsv_out.with_name(re_KEGG.sub('FOAM', tsv_out.name))
-										with tsv_out_foam.open('a') as writer:
-											writer.write(line)
-							dictChunks[hmm_key].remove(item)
-							if not config['KEEP']:
-								os.remove(item)
-						set_add(step_curr, 8.1, "STEP 8: Filtering HMMER results")
-						#TODO: Still need to add FOAM filtering for grouped option
-						for k in key_set:
-							tsv_out = Path(outpath, STEP[8], k, f"{hmm}-{k}.tsv")
-							tsv_filtered = Path(outpath, STEP[8], k, f"filtered-{hmm}.tsv")
-							pipeline[cerberus_hmm.filterHMM.remote(tsv_out, tsv_filtered, dbHMM[hmm], config['REPLACE'])] = f"{hmm}/{k}"
-							if re_KEGG.search(str(tsv_out)):
-								hmm_foam = re_KEGG.sub('FOAM', hmm)
-								tsv_out_foam = tsv_out.with_name(re_KEGG.sub('FOAM', tsv_out.name))
-								tsv_filtered_foam = tsv_filtered.with_name(re_KEGG.sub('FOAM', tsv_filtered.name))
-								pipeline[cerberus_hmm.filterHMM.remote(tsv_out_foam, tsv_filtered_foam, dbHMM[hmm_foam], config['REPLACE'])] = f"{hmm_foam}/{k}"
-						# FINISH SPLITTING GROUP
-						continue
-					# Not grouped
-					tsv_out = Path(outpath, STEP[8], key, f"{hmm}-{key}.tsv")
-					tsv_out.parent.mkdir(parents=True, exist_ok=True)
-					if re_KEGG.search(str(tsv_out)):
-						tsv_out_foam = tsv_out.with_name(re_KEGG.sub('FOAM', tsv_out.name))
-						writer_foam = tsv_out_foam.open('w')
-					with tsv_out.open('w') as writer:
-						for item in sorted(dictChunks[hmm_key]):
-							if re_KEGG.search(str(tsv_out)):
-								writer_foam.write(open(item).read())
-							writer.write(open(item).read())
-							dictChunks[hmm_key].remove(item)
-							if not config['KEEP']:
-								os.remove(item)
-					tsv_filtered = Path(outpath, STEP[8], key, f"filtered-{hmm}.tsv")
-					set_add(step_curr, 8.1, "STEP 8: Filtering HMMER results")
-					pipeline[cerberus_hmm.filterHMM.remote(tsv_out, tsv_filtered, dbHMM[hmm], config['REPLACE'])] = f"{hmm}/{key}"
-					if re_KEGG.search(str(tsv_out)):
-						writer_foam.close()
-						hmm_foam = re_KEGG.sub('FOAM', hmm)
-						tsv_filtered_foam = tsv_filtered.with_name(re_KEGG.sub('FOAM', tsv_filtered.name))
-						pipeline[cerberus_hmm.filterHMM.remote(tsv_out_foam, tsv_filtered_foam, dbHMM[hmm_foam], config['REPLACE'])] = f"{hmm_foam}/{key}"
+			if isinstance(key, tuple): # one chunk of a chunked search
+				_,hmm,key,n_chunks = key
+				parts = dictChunks.setdefault((hmm,key), [])
+				parts.append(Path(value))
+				if len(parts) < n_chunks:
+					continue # wait for the rest of the chunks
+				del dictChunks[(hmm,key)]
+				if config['GROUPED']:
+					# Split the grouped results back into each sample's own file
+					samples = sorted(grouped_keys)
+					split_grouped_hits(parts, groupIndex, {k:Path(outpath, STEP[8], k, f"{hmm}-{k}.tsv") for k in samples})
+				else:
+					samples = [key]
+					concat_files(parts, Path(outpath, STEP[8], key, f"{hmm}-{key}.tsv"))
+				if not config['KEEP']:
+					for part in parts:
+						part.unlink(missing_ok=True)
 			else:
-			# Not chunked file
 				hmm,key = key.split(sep='/', maxsplit=1)
-				tsv_out = Path(outpath, STEP[8], key, f"{hmm}-{key}.tsv")
-				#TODO: This becomes a bottleneck with a large amount of samples. This begins when hmm/filtering ends, and becomes linear. Large memory holding all the jobs in queue
-				if not tsv_out.exists() or not tsv_out.samefile(Path(tsv_out)):
-					with tsv_out.open('w') as writer:
-						writer.write(open(tsv_file).read())
-					if not config['KEEP']:
-							os.remove(tsv_file)
-				if re_KEGG.search(str(tsv_out)):
-					tsv_out_foam = tsv_out.with_name(re_KEGG.sub('FOAM', tsv_out.name))
-					with tsv_out_foam.open('w') as writer:
-						writer.write(open(tsv_out).read())
-				set_add(step_curr, 8.1, "STEP 8: Filtering HMMER results")
-				tsv_filtered = Path(outpath, STEP[8], key, f"filtered-{hmm}.tsv")
-				pipeline[cerberus_hmm.filterHMM.remote(tsv_out, tsv_filtered, dbHMM[hmm], config['REPLACE'])] = f"{hmm}/{key}"
-				if re_KEGG.search(str(tsv_out)):
-					hmm_foam = re_KEGG.sub('FOAM', hmm)
-					tsv_filtered_foam = tsv_filtered.with_name(re_KEGG.sub('FOAM', tsv_filtered.name))
-					pipeline[cerberus_hmm.filterHMM.remote(tsv_out_foam, tsv_filtered_foam, dbHMM[hmm_foam], config['REPLACE'])] = f"{hmm_foam}/{key}"
+				samples = [key]
+			for k in samples:
+				schedule_filters(hmm, k)
 		if func.startswith('filterHMM'):
 			hmm,key = key.split('/')
 			set_add(step_curr, 9, "STEP 9: Parse HMMER results")
@@ -411,31 +410,29 @@ def report(outpath, config, dbHMM, fasta, amino, hmm_tsv, hmm_tsvs, hmmRollup, h
 	Path(final_path, "counts").mkdir(parents=True, exist_ok=True)
 	Path(final_path, "gff").mkdir(parents=True, exist_ok=True)
 	Path(final_path, "genbank").mkdir(parents=True, exist_ok=True)
+	Path(final_path, "fasta").mkdir(parents=True, exist_ok=True)
 	for key in hmm_tsvs.keys():
 		Path(final_path, f"annotations-{key}").mkdir(parents=True, exist_ok=True)
 		Path(report_path, key).mkdir(parents=True, exist_ok=True)
-		for value in hmmRollup[key].values():
-			parse_path = Path(value).parent
-			break
-		top_5s = parse_path.glob("top_5*.tsv")
-		for src in top_5s:
-			#src = os.path.join(config['DIR_OUT'], config['STEP'][9], key, "top_5.tsv")
+		parse_path = Path(outpath, STEP[9], key) # where parseHmmer and top5 write
+		for src in parse_path.glob("top_5*.tsv"):
 			dst = Path(final_path, "top-5", f"{key}-{src.name}")
 			shutil.copy(src, dst)
-		try:
-			src = Path(fasta[key])
-			dst = Path(final_path, "fasta", f"{key}.fna")
-			shutil.copy(src, dst)
-		except: pass
-		try:
-			src = Path(amino[key]).with_suffix(".ffn")
-			dst = Path(final_path, "fasta", f"{key}.ffn")
-			shutil.copy(src, dst)
-		except: pass
+		# Input contigs
+		if fasta.get(key):
+			shutil.copy(fasta[key], Path(final_path, "fasta", f"{key}.fna"))
+		# Gene nucleotide sequences: FragGeneScanRs writes .ffn, prodigal writes .fna
+		# next to proteins.faa (for --protein input only look for a matching .ffn)
+		if amino.get(key):
+			amino_path = Path(amino[key])
+			called = amino_path.parent.parent.name == STEP[7]
+			for genes in [amino_path.with_suffix(".ffn")] + ([amino_path.with_suffix(".fna")] if called else []):
+				if genes.exists():
+					shutil.copy(genes, Path(final_path, "fasta", f"{key}.ffn"))
+					break
 
 	# Write Stats
 	jobStat = dict()
-	Path(final_path, "fasta").mkdir(0o777, True, True)
 	print("Creating final reports and statistics\n")
 
 
@@ -461,7 +458,7 @@ def report(outpath, config, dbHMM, fasta, amino, hmm_tsv, hmm_tsvs, hmmRollup, h
 		if len(gff) == 1:
 			out_gff = Path(final_path, "gff", f"{key}.gff")
 			out_genbank = Path(final_path, "genbank", f"{key}_template.gbk")
-			jobStat[cerberus_report.write_datafiles.remote(gff[0], fasta[key], amino[key], summary_tsv, out_gff, out_genbank)] = None
+			jobStat[cerberus_report.write_datafiles.remote(gff[0], fasta[key], amino[key], summary_tsv, out_gff, out_genbank)] = key
 		else:
 			out_gff = Path(final_path, "gff", f"{key}.gff")
 			with out_gff.open('w') as writer:
@@ -481,7 +478,7 @@ def report(outpath, config, dbHMM, fasta, amino, hmm_tsv, hmm_tsvs, hmmRollup, h
 				except: pass
 	while jobStat:
 		ready,queue = hydra.wait(jobStat)
-		jobStat.pop(ready[0])
+		key = jobStat.pop(ready[0])
 		s,func,value,_,delay,hostname = hydra.get(ready[0])
 		logTime(outpath, hostname, func, key, delay)
 
@@ -502,19 +499,13 @@ def report(outpath, config, dbHMM, fasta, amino, hmm_tsv, hmm_tsvs, hmmRollup, h
 	# Counts Tables
 	print("Mergeing Count Tables")
 	dfCounts = dict()
+	names = sample_names(hmm_tsv.keys())
 	for dbname,dbpath in dbHMM.items():
 		tsv_list = dict()
-		for name in hmm_tsv.keys():
-			if dbname.startswith("KOFam"):
-				dbLookup = re.search(r"KOFam_.*_([A-Z]+)", dbname).group(1)
-				dbLookup = dbpath.with_name(f'{dbLookup}.tsv')
-			for value in hmmCounts[name].values():
-				parse_path = Path(value).parent
-				break
-			table_path = Path(parse_path, f'counts_{dbname}.tsv')
+		for key in hmm_tsv.keys():
+			table_path = Path(outpath, STEP[9], key, f'counts_{dbname}.tsv')
 			if table_path.exists():
-				name = re.sub(rf'^FragGeneScan_|prodigal_|Protein_', '', name)
-				tsv_list[name] = table_path
+				tsv_list[names[key]] = table_path
 		combined_path = Path(final_path, "counts", f'counts_{dbname}.tsv')
 		cerberus_parser.merge_tsv(tsv_list, Path(combined_path))
 		if combined_path.exists():
