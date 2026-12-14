@@ -14,6 +14,13 @@
 - Simplified `searchHMM` for the pyhmmer 0.12 API
 - Faster HMMER result filtering: database IDs are looked up in a set instead of regex-searching the whole lookup table for every hit
 - Bioconda recipe (`src/meta.yaml`) updated for the new packaging and dependency pins
+- `--hmmer-tsv` completed: annotate existing HMMER results without searching (EXPERIMENTAL)
+  - accepts `hmmsearch`/`hmmscan` `--domtblout` files and Cerberus hit tables, filtered by `--evalue` and `--minscore`
+  - a protein FASTA with the same name next to the table (`X.faa` + `X.tsv`) is used for protein statistics and the annotated FASTA
+- Database downloads are verified against their md5 checksum and only replace existing files once complete
+- `--hmm ALL` uses every downloaded database, including KOFam_all
+- Removed the `--uninstall` option (`pip uninstall` removes the installed files; databases elsewhere can be deleted directly)
+- Removed the global suppression of Python warnings
 
 ### v1.5.1 Bug Fixes
 
@@ -43,6 +50,15 @@
 - Fixed report copying another sample's top-5 files, or crashing, when a sample had no hits
 - Fixed `final/fasta/<sample>.fna` and `.ffn` not being written
 - Fixed chunker re-using stale chunk files left from an earlier run
+- Fixed `--update` without database names doing nothing (it now updates all out-of-date databases), and `--update` deleting the old files before the new download succeeded
+- Fixed bar charts never being created in the HTML report
+- Fixed failed trimming/decontamination being marked complete with a missing output; the step now warns, continues with the input reads, and is retried on resume
+- Fixed assembly statistics crashing when `countAssembly.py` fails or is missing
+- Fixed FASTQ conversion crashing on read headers without a description, and repeated read names colliding after the second copy
+- Fixed `--remove-n-repeats` creating empty contigs when a sequence starts or ends with N's
+- Fixed Phanotate GFF output always being empty
+- Fixed FragGeneScanRs running in complete-genome mode (`-w 1`) on reads; reads now use `-w 0` with the sequencing error model
+- Fixed the report using an unrelated `.gff` file from the protein file's folder
 
 ## Version 1.5.0
 
