@@ -22,7 +22,6 @@ import os
 from pathlib import Path
 import subprocess
 import configargparse as argparse #replace argparse with: https://pypi.org/project/ConfigArgParse/
-import pkg_resources as pkg #to import package data files
 import time
 import datetime
 import socket
@@ -43,16 +42,17 @@ FILES_FASTQ = ['.fastq', '.fq']#, '.fastq.gz', '.fq.gz']
 FILES_FASTA = [".fasta", ".fa", ".fna", ".ffn"]
 FILES_AMINO = [".faa"]
 
-# External file paths
-PATHDB = pkg.resource_filename("cerberus_x", "DB")
-PATHFGS = pkg.resource_filename("cerberus_x", "FGS")
+# External file paths (package data installed alongside the cerberus_x modules)
+PATHLIB = Path(cerberus_setup.__file__).parent
+PATHDB = str(PATHLIB / "DB")
+PATHFGS = str(PATHLIB / "FGS")
 
 # qc sequence default locations (for decontamination)
 QC_SEQ = {
-    "adapters": pkg.resource_filename("cerberus_x", "dependency_files/adapters.fna"),
-    "illumina": pkg.resource_filename("cerberus_x", "dependency_files/phix174_ill.ref.fna"),
-    "lambda": pkg.resource_filename("cerberus_x", "dependency_files/lambda-phage.fna"),
-    "pacbio": pkg.resource_filename("cerberus_x", "dependency_files/PacBio_quality-control.fna")
+    "adapters": str(PATHLIB / "dependency_files/adapters.fna"),
+    "illumina": str(PATHLIB / "dependency_files/phix174_ill.ref.fna"),
+    "lambda": str(PATHLIB / "dependency_files/lambda-phage.fna"),
+    "pacbio": str(PATHLIB / "dependency_files/PacBio_quality-control.fna")
 }
 
 # external dependencies
