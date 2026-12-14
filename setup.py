@@ -17,7 +17,7 @@ with open("README.md", "r") as fh:
 
 setuptools.setup(
     name="Cerberus-X",
-    version="1.5.0",
+    version="1.5.1",
     author="Jose L. Figueroa III, Richard A. White III",
     author_email="jlfiguer@charlotte.edu",
     description="Versatile Functional Ontology Assignments via Hidden Markov Model (HMM) searching with environmental focus of shotgun 'omics data",

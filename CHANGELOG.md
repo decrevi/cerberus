@@ -1,5 +1,21 @@
 # Change log
 
+## Version 1.5.1
+
+### v1.5.1 Improvements
+
+- Package data (style sheet, plotly, FragGeneScanRs) located relative to the module instead of via importlib_resources
+- `databases.tsv` synced with MetaCerberus: md5 checksums, updated VOG links, added NFixDB and MetHMMDB
+  - Cerberus is now the source of the database list (downloaded from raw-lab/cerberus)
+- Added pytest test suite (`tests/`)
+
+### v1.5.1 Bug Fixes
+
+- Fixed database list download, which had been disabled
+- Fixed version check flagging every installed database as out of date (bundled list had dates instead of md5 checksums)
+- Fixed missing logo in HTML reports
+- Fixed HMMER output names for current pyhmmer releases (names are now `str`, not `bytes`)
+
 ## Version 1.5.0
 
 Major re-write of infrastructure
