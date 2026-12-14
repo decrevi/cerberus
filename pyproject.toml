@@ -69,3 +69,6 @@ cerberus_x = ["__pycache__/*", "*.pyc"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "e2e: end-to-end runs of cerberus.py with the HydraMPP scheduler (slower)",
+]
