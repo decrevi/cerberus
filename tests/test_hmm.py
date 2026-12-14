@@ -1,0 +1,183 @@
+import pyhmmer
+import pytest
+
+from cerberus_x import cerberus_hmm
+from conftest import known_bug
+
+searchHMM = cerberus_hmm.searchHMM.func
+filterHMM = cerberus_hmm.filterHMM.func
+
+
+# ---------- loadHMMs ----------
+# loadHMMs reads the *bundled* lib/DB/databases.tsv to know the standard DB names.
+
+def _touch(path):
+    path.write_bytes(b"")
+    return path
+
+
+def test_loadHMMs_standard_db(tmp_path):
+    hmm = _touch(tmp_path / "COG.hmm.gz")
+    assert cerberus_hmm.loadHMMs(tmp_path, ["COG"]) == {"COG": hmm}
+
+
+def test_loadHMMs_skips_missing_db(tmp_path, capsys):
+    assert cerberus_hmm.loadHMMs(tmp_path, ["COG"]) == {}
+    assert "download" in capsys.readouterr().out
+
+
+def test_loadHMMs_kofam_expands_to_kegg_and_foam(tmp_path):
+    hmm = _touch(tmp_path / "KOFam_all.hmm.gz")
+    assert cerberus_hmm.loadHMMs(tmp_path, ["KOFam_all"]) == {
+        "KOFam_all_KEGG": hmm,
+        "KOFam_all_FOAM": hmm,
+    }
+
+
+def test_loadHMMs_strips_commas(tmp_path):
+    _touch(tmp_path / "COG.hmm.gz")
+    _touch(tmp_path / "CAZy.hmm.gz")
+    assert set(cerberus_hmm.loadHMMs(tmp_path, ["COG,", "CAZy"])) == {"COG", "CAZy"}
+
+
+@known_bug("'ALL' is removed from hmm_list before the `\"ALL\" in hmm_list` "
+           "check, so --hmm ALL never includes KOFam")
+def test_loadHMMs_all_includes_kofam(tmp_path):
+    _touch(tmp_path / "KOFam_all.hmm.gz")
+    _touch(tmp_path / "COG.hmm.gz")
+    loaded = cerberus_hmm.loadHMMs(tmp_path, ["ALL"])
+    assert "COG" in loaded
+    assert "KOFam_all_KEGG" in loaded
+
+
+def test_loadHMMs_custom_db(tmp_path):
+    hmm = _touch(tmp_path / "MyDB.hmm")
+    _touch(tmp_path / "MyDB.tsv")
+    assert cerberus_hmm.loadHMMs(tmp_path, [str(hmm)]) == {"MyDB": hmm}
+
+
+def test_loadHMMs_custom_db_requires_tsv(tmp_path):
+    hmm = _touch(tmp_path / "MyDB.hmm")
+    assert cerberus_hmm.loadHMMs(tmp_path, [str(hmm)]) == {}
+
+
+# ---------- searchHMM (real pyhmmer run) ----------
+
+@pytest.fixture
+def small_search(tmp_path, data_dir):
+    """Build an HMM from the first COG protein and a 2-sequence target set:
+    the protein itself (must hit) and a shuffled decoy (must not)."""
+    alphabet = pyhmmer.easel.Alphabet.amino()
+    with pyhmmer.easel.SequenceFile(data_dir / "COG_pc_Top10.faa", digital=True,
+                                    alphabet=alphabet) as fh:
+        query = fh.read()
+    builder = pyhmmer.plan7.Builder(alphabet)
+    hmm, _, _ = builder.build(query, pyhmmer.plan7.Background(alphabet))
+    hmm.name = "TESTFAM"
+    hmm_path = tmp_path / "test.hmm"
+    with open(hmm_path, "wb") as fh:
+        hmm.write(fh)
+
+    seq = query.textize().sequence
+    decoy = "".join(sorted(seq))  # same composition, no homology
+    amino = tmp_path / "proteins.faa"
+    amino.write_text(f">target1 real\n{seq}\n>decoy1 sorted\n{decoy}\n")
+    return amino, hmm_path
+
+
+def test_searchHMM_finds_hit(tmp_path, small_search):
+    amino, hmm_path = small_search
+    out = tmp_path / "out" / "hits.tsv"
+
+    result = searchHMM(amino, 1e-9, 25, hmm_path, out, CPUs=1)
+
+    assert result == out
+    rows = [l.split("\t") for l in out.read_text().splitlines()]
+    assert len(rows) >= 1
+    assert {r[0] for r in rows} == {"target1"}
+    target, query, evalue, score, length, start, end = rows[0]
+    assert query == "TESTFAM"  # str, not b'TESTFAM' (pyhmmer >= 0.11 API)
+    assert float(evalue) < 1e-9 and float(score) >= 25
+    assert int(start) < int(end) <= int(length)
+    assert not out.with_suffix(".tmp").exists()
+
+
+def test_searchHMM_minscore_filters(tmp_path, small_search):
+    amino, hmm_path = small_search
+    out = tmp_path / "hits.tsv"
+    searchHMM(amino, 1e-9, 100000, hmm_path, out, CPUs=1)
+    assert out.read_text() == ""
+
+
+def test_searchHMM_resume_skips_existing(tmp_path, small_search):
+    amino, hmm_path = small_search
+    out = tmp_path / "hits.tsv"
+    out.write_text("sentinel\n")
+    searchHMM(amino, 1e-9, 25, hmm_path, out, CPUs=1, replace=False)
+    assert out.read_text() == "sentinel\n"
+
+
+# ---------- filterHMM ----------
+
+def _hits(tmp_path, rows):
+    path = tmp_path / "COG-sample.tsv"
+    path.write_text("".join("\t".join(map(str, r)) + "\n" for r in rows))
+    return path
+
+
+def _filtered_rows(path):
+    lines = path.read_text().splitlines()
+    assert lines[0].split("\t") == ["target", "query", "e-value", "score", "length", "start", "end"]
+    return sorted(tuple(l.split("\t")) for l in lines[1:])
+
+
+def test_filterHMM_overlap_keeps_best_evalue(tmp_path, lookup_db):
+    hits = _hits(tmp_path, [
+        ("p1", "COG0001", 1e-20, 80.0, 300, 10, 200),
+        ("p1", "COG0002", 1e-50, 150.0, 300, 20, 210),  # overlaps, better
+    ])
+    out = filterHMM(hits, tmp_path / "filtered.tsv", lookup_db)
+    rows = _filtered_rows(out)
+    assert [r[1] for r in rows] == ["COG0002"]
+
+
+def test_filterHMM_non_overlapping_domains_kept(tmp_path, lookup_db):
+    hits = _hits(tmp_path, [
+        ("p1", "COG0001", 1e-20, 80.0, 600, 10, 200),
+        ("p1", "COG0002", 1e-30, 90.0, 600, 300, 500),
+    ])
+    out = filterHMM(hits, tmp_path / "filtered.tsv", lookup_db)
+    assert [r[1] for r in _filtered_rows(out)] == ["COG0001", "COG0002"]
+
+
+def test_filterHMM_drops_ids_missing_from_lookup(tmp_path, lookup_db):
+    hits = _hits(tmp_path, [("p1", "COG9999", 1e-20, 80.0, 300, 10, 200)])
+    out = filterHMM(hits, tmp_path / "filtered.tsv", lookup_db)
+    assert _filtered_rows(out) == []
+
+
+@known_bug("query is matched with an unanchored regex over the whole lookup "
+           "text, so 'COG000' matches 'COG0001' (substring)")
+def test_filterHMM_lookup_is_exact_match(tmp_path, lookup_db):
+    hits = _hits(tmp_path, [("p1", "COG000", 1e-20, 80.0, 300, 10, 200)])
+    out = filterHMM(hits, tmp_path / "filtered.tsv", lookup_db)
+    assert _filtered_rows(out) == []
+
+
+@known_bug("query names are used as regex patterns; regex metacharacters in "
+           "custom HMM names cause valid hits to be dropped")
+def test_filterHMM_lookup_handles_regex_metachars(tmp_path):
+    db = tmp_path / "db"
+    db.mkdir()
+    (db / "Custom.tsv").write_text("ID\tFunction\nGp(1)\tPhage protein\n")
+    hits = _hits(tmp_path, [("p1", "Gp(1)", 1e-20, 80.0, 300, 10, 200)])
+    out = filterHMM(hits, tmp_path / "filtered.tsv", db / "Custom.hmm")
+    assert [r[1] for r in _filtered_rows(out)] == ["Gp(1)"]
+
+
+def test_filterHMM_logs_malformed_lines(tmp_path, lookup_db):
+    hits = tmp_path / "COG-sample.tsv"
+    hits.write_text("garbage line\n")
+    out = filterHMM(hits, tmp_path / "filtered.tsv", lookup_db)
+    assert _filtered_rows(out) == []
+    assert "Failed to read line" in out.with_suffix(".log").read_text()
