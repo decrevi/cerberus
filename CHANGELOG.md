@@ -8,13 +8,20 @@
 - `databases.tsv` synced with MetaCerberus: md5 checksums, updated VOG links, added NFixDB and MetHMMDB
   - Cerberus is now the source of the database list (downloaded from raw-lab/cerberus)
 - Added pytest test suite (`tests/`)
+- Packaging moved from `setup.py` to `pyproject.toml`
+  - Requires pyhmmer >= 0.12, pyrodigal >= 3, pyrodigal-gv >= 0.3
+  - Requires Python >= 3.9; setuptools is no longer a runtime dependency
+- Simplified `searchHMM` for the pyhmmer 0.12 API
 
 ### v1.5.1 Bug Fixes
 
+- **Fixed Prodigal single-genome training** (`--prodigal` without `--meta`): training was given the raw FASTA text, so headers and line breaks were treated as sequence, shifting the reading frame. Gene predictions from earlier versions in this mode may be inaccurate and should be re-run.
+  - Genomes shorter than 20 kb, too short to train Prodigal, now fall back to metagenomic mode with a warning instead of failing
+- Fixed crash on startup with recent setuptools, which no longer provides `pkg_resources`
+- Fixed crash in HMMER search with pyhmmer >= 0.12 (names changed from `bytes` to `str`)
 - Fixed database list download, which had been disabled
 - Fixed version check flagging every installed database as out of date (bundled list had dates instead of md5 checksums)
 - Fixed missing logo in HTML reports
-- Fixed HMMER output names for current pyhmmer releases (names are now `str`, not `bytes`)
 
 ## Version 1.5.0
 
