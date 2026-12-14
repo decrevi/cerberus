@@ -7,7 +7,7 @@
 - Package data (style sheet, plotly, FragGeneScanRs) located relative to the module instead of via importlib_resources
 - `databases.tsv` synced with MetaCerberus: md5 checksums, updated VOG links, added NFixDB and MetHMMDB
   - Cerberus is now the source of the database list (downloaded from raw-lab/cerberus)
-- Added pytest test suite (`tests/`)
+- Added pytest test suite (`tests/`), including end-to-end runs through HydraMPP (`pytest -m e2e`)
 - Packaging moved from `setup.py` to `pyproject.toml`
   - Requires pyhmmer >= 0.12, pyrodigal >= 3, pyrodigal-gv >= 0.3
   - Requires Python >= 3.9; setuptools is no longer a runtime dependency
@@ -32,6 +32,17 @@
 - Fixed per-database annotation summary file names (`annotation_summary_<DB>..tsv` → `annotation_summary_<DB>.tsv`)
 - Fixed lookup warnings being overwritten between databases (now `lookup_<DB>.err`)
 - Fixed a race on the shared `complete` marker when count tables for several databases were written at once
+- Fixed crash with `--cpus` below 4 (HMMER jobs always requested 4 CPUs)
+- Fixed `--chunker` crashing, and searching the whole input once per chunk instead of each chunk
+- Fixed `--grouped`, which enabled the chunker and crashed
+  - the grouped protein file is no longer appended to on every re-run
+  - samples are no longer searched before every sample has finished gene calling
+  - samples without hits now get their annotation files
+- Fixed HMMER results being emptied when the output path contained "KEGG" (KEGG/FOAM pairing is now decided by database name)
+- Fixed merged count tables losing a sample when two inputs had the same file name (e.g. `--protein X.faa --prodigal X.fna`); prefixes are now also removed from `prodigalgv_` and `phanotate_` sample names
+- Fixed report copying another sample's top-5 files, or crashing, when a sample had no hits
+- Fixed `final/fasta/<sample>.fna` and `.ffn` not being written
+- Fixed chunker re-using stale chunk files left from an earlier run
 
 ## Version 1.5.0
 
