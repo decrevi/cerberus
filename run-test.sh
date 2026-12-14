@@ -1,6 +1,6 @@
 #!/bin/bash
 
-pip install ~/raw-lab/Cerberus >/dev/null
+pip install . >/dev/null
 
 DBPATH=~/database/db-metacerberus
 
@@ -22,11 +22,11 @@ DBPATH=~/database/db-metacerberus
 #rm -r temp-NfixDB
 #command time cerberus.py --prodigal data/rhizobium_test/ --hmm temp-db/NFixDB.hmm.gz --dir-out temp-NfixDB --db-path $DBPATH
 
-#rm -r temp-rhizobium
-#command time cerberus.py --phanotate data/rhizobium_test/ --hmm COG --dir-out temp-rhizobium --class data/rhizobium_test/samples.tsv --db-path $DBPATH
+rm -r temp-rhizobium
+command time cerberus.py --prodigal data/rhizobium_test/ --hmm COG --dir-out temp-rhizobium --class data/rhizobium_test/samples.tsv --db-path $DBPATH
 
 #rm -r temp-GV
 #command time cerberus.py --pyrodigalgv data/giantvirus.fna --hmm VOG --dir-out temp-GV --chunk 1 --db-path $DBPATH
 
-rm -r temp-paired
-command time cerberus.py --fraggenescan data/raw-reads --illumina --hmm COG --dir-out temp-paired --db-path $DBPATH
+#rm -r temp-paired
+#command time cerberus.py --fraggenescan data/raw-reads --illumina --hmm COG --dir-out temp-paired --db-path $DBPATH
