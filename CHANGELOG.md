@@ -21,6 +21,8 @@
 - `--hmm ALL` uses every downloaded database, including KOFam_all
 - Removed the `--uninstall` option (`pip uninstall` removes the installed files; databases elsewhere can be deleted directly)
 - Removed the global suppression of Python warnings
+- Version defined once, in `cerberus_x.__version__` (read dynamically by `pyproject.toml` and `cerberus.py`)
+- The online database list is only used if it has md5 checksums; otherwise a valid local list, or the list included with Cerberus, is used. `--hmm` recognises databases from the list in `--db-path`
 
 ### v1.5.1 Bug Fixes
 
@@ -59,6 +61,11 @@
 - Fixed Phanotate GFF output always being empty
 - Fixed FragGeneScanRs running in complete-genome mode (`-w 1`) on reads; reads now use `-w 0` with the sequencing error model
 - Fixed the report using an unrelated `.gff` file from the protein file's folder
+- Fixed the per-database annotation summaries (`annotation_summary_<DB>.tsv`) having shifted columns from `ORF_length-aa` onwards
+- Fixed `ORF_length-aa` counting the stop codon for Prodigal proteins, and the alignment length being one short (alignment coordinates are inclusive)
+- Renamed the annotation summary columns `product_start`, `product_end`, `product_length` to `hit_start`, `hit_end`, `hit_length-aa`: they are the HMM alignment coordinates on the protein, not related to the `product` column (GFF attributes renamed to match)
+- Fixed ORF coordinates and GFF annotations being matched to proteins by line order instead of by ID
+- Fixed GFF/GenBank creation failing for Phanotate (phase `.`), GFF3 attributes not being escaped (e.g. commas in product names), wrong `product_*` attribute values, and the `.gtf` file not using GTF attributes
 
 ## Version 1.5.0
 
