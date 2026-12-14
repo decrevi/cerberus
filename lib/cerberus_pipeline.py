@@ -280,7 +280,7 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 				fasta[key] = value
 			set_add(step_curr, 7, "STEP 7: ORF Finder")
 			if key.startswith("FragGeneScan_"):
-				pipeline[cerberus_genecall.findORF_fgs.remote(fasta[key], config, Path(outpath, STEP[7], key))] = key
+				pipeline[cerberus_genecall.findORF_fgs.remote(fasta[key], config, Path(outpath, STEP[7], key), reads=key in fastq)] = key
 			elif key.startswith("prodigalgv_"):
 				pipeline[cerberus_genecall.findORF_prod.remote(fasta[key], config, Path(outpath, STEP[7], key), config['META'], True)] = key
 			elif key.startswith("prodigal_"):

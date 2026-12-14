@@ -103,3 +103,62 @@ def test_findORF_prod_trains_on_sequence_only(tmp_path, genome, monkeypatch):
     training = "".join(s if isinstance(s, str) else s.decode() for s in captured)
     assert ">" not in training
     assert "\n" not in training
+
+
+# ---------- FragGeneScanRs command ----------
+
+@pytest.mark.parametrize("reads, platform, expected", [
+    (False, {}, "-w 1 -t complete"),
+    (False, {"ILLUMINA": True}, "-w 1 -t complete"),  # contigs assembled from Illumina reads
+    (True, {"ILLUMINA": True}, "-w 0 -t illumina_10"),
+    (True, {"NANOPORE": True}, "-w 0 -t 454_30"),
+])
+def test_findORF_fgs_mode(tmp_path, monkeypatch, reads, platform, expected):
+    commands = []
+    monkeypatch.setattr(cerberus_genecall.subprocess, "run", lambda cmd, **k: commands.append(cmd))
+    config = dict(REPLACE=False, ILLUMINA=False, NANOPORE=False, PACBIO=False, CPUS=2, EXE_FGS="FragGeneScanRs")
+    config.update(platform)
+    cerberus_genecall.findORF_fgs.func(tmp_path / "in.fna", config, tmp_path / "orf", reads=reads)
+    assert commands and commands[0].endswith(expected)
+
+
+# ---------- Phanotate (fake phanotate.py / genbank.py on PATH) ----------
+
+FAKE_PHANOTATE = '''#!/bin/sh
+echo "LOCUS fake genbank"
+'''
+FAKE_GENBANK = '''#!/bin/sh
+case "$2" in
+  faa) printf '>ctg_[1..9] [+]\\nMK*\\n' ;;
+  gff) printf '##gff-version 3\\nctg\\tphanotate\\tCDS\\t1\\t9\\t.\\t+\\t0\\tID=ctg_1_9\\nctg\\tphanotate\\ttRNA\\t20\\t90\\t.\\t+\\t0\\tID=t1\\n' ;;
+  fna) printf '>ctg_1_9\\nATGAAATAA\\n' ;;
+esac
+'''
+
+
+@pytest.fixture
+def fake_phanotate(tmp_path, monkeypatch):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    for name, script in [("phanotate.py", FAKE_PHANOTATE), ("genbank.py", FAKE_GENBANK)]:
+        (bindir / name).write_text(script)
+        (bindir / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}:{__import__('os').environ['PATH']}")
+    return bindir / "phanotate.py"
+
+
+def test_findORF_phanotate_outputs(tmp_path, fake_phanotate):
+    config = dict(REPLACE=False, EXE_PHANOTATE=str(fake_phanotate))
+    faa = cerberus_genecall.findORF_phanotate.func(tmp_path / "in.fna", config, tmp_path / "orf")
+    assert faa.read_text() == ">ctg_1_9 +\nMK\n"
+    gff = faa.with_suffix(".gff").read_text()
+    assert gff.startswith("##gff-version 3\n")
+    assert "\tCDS\t" in gff and "\ttRNA\t" not in gff  # tRNA filtered out
+    assert faa.with_suffix(".fna").read_text() == ">ctg_1_9\nATGAAATAA\n"
+    assert (tmp_path / "orf" / "complete").exists()
+
+
+def test_findORF_phanotate_failure(tmp_path):
+    config = dict(REPLACE=False, EXE_PHANOTATE="false")
+    assert cerberus_genecall.findORF_phanotate.func(tmp_path / "in.fna", config, tmp_path / "orf") is None
+    assert not (tmp_path / "orf" / "complete").exists()

@@ -37,7 +37,8 @@ def read_fasta(path):
 
 # Eukaryotic option
 @hydraMPP.remote
-def findORF_fgs(contig, config, subdir):
+def findORF_fgs(contig, config, subdir, reads=False):
+    '''reads: True when the sequences are reads (from FASTQ input), False for contigs/genomes'''
     path = Path(subdir)
     done = path / "complete"
 
@@ -49,13 +50,16 @@ def findORF_fgs(contig, config, subdir):
     done.unlink(missing_ok=True)
     path.mkdir(exist_ok=True, parents=True)
 
-    train = "complete"
-    if config['ILLUMINA']:
-         train = "illumina_10"
-    elif config['NANOPORE'] or config['PACBIO']:
-         train = "454_30"
+    # complete genomic sequences (-w 1), or short reads with an error model (-w 0)
+    complete, train = 1, "complete"
+    if reads:
+        complete = 0
+        if config['ILLUMINA']:
+            train = "illumina_10"
+        elif config['NANOPORE'] or config['PACBIO']:
+            train = "454_30"
 
-    command = f"{config['EXE_FGS']} -p {config['CPUS']} -s {contig} -o {baseOut} -w 1 -t {train}"
+    command = f"{config['EXE_FGS']} -p {config['CPUS']} -s {contig} -o {baseOut} -w {complete} -t {train}"
     try:
         with Path(path,"stdout.txt").open('w') as fout, Path(path,"stderr.txt").open('w') as ferr:
             subprocess.run(command, shell=True, check=True, stdout=fout, stderr=ferr)
@@ -127,50 +131,42 @@ def findORF_phanotate(contig, config, subdir, meta=False):
     done.unlink(missing_ok=True)
     path.mkdir(exist_ok=True, parents=True)
 
-    ferr = Path(path, "stderr.txt").open('w')
-
-    # Phanotate > genbank file
-    command = [config['EXE_PHANOTATE'], '-f', 'genbank', contig]
-    try:
-        with gbk.open('w') as fout:
-            subprocess.run(command, stdout=fout, stderr=ferr)
-    except Exception as e:
-        print(e, file=ferr)
-        return None
-
     re_fix = re.compile(r'\[(\d+)\.\.(\d+)\] \[(.+)\]')
     re_clean = re.compile(r'[+*#]')
-    # Genbank > faa
-    fout = Path(path, "stdout.txt").open('w')
-    try:
-        command = ["genbank.py", "-f", "faa", gbk]
-        p = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=ferr, text=True)
-        with faa.open('w') as faa_writer:
-            for line in p.stdout:
-                if line.startswith(">"):
-                    faa_writer.write(re_fix.sub(r'\1_\2 \3', line))
-                else:
-                    faa_writer.write(re_clean.sub('', line))
-    except Exception as e:
-        print(e, file=ferr)
-        return None
-    # Genbank > GFF, FNA
-    try:
-        command = ["genbank.py", "-f", "gff", "-o", gff, gbk]
-        p = subprocess.run(command, stdout=subprocess.PIPE, stderr=ferr, text=True)
-        #TODO: Filtering out tRNA from GFF until figuring out how to put them in the FAA file. Causes report to fail if they don't match.
-        with gff.open('w') as gff_writer:
-            for line in p.stdout:
-                if line.split('\t')[2] != "tRNA":
+    with Path(path, "stderr.txt").open('w') as ferr:
+        try:
+            # Phanotate > genbank file
+            with gbk.open('w') as fout:
+                subprocess.run([config['EXE_PHANOTATE'], '-f', 'genbank', str(contig)], stdout=fout, stderr=ferr, check=True)
+
+            # Genbank > faa
+            proc = subprocess.run(["genbank.py", "-f", "faa", str(gbk)], stdout=subprocess.PIPE, stderr=ferr, text=True, check=True)
+            with faa.open('w') as faa_writer:
+                for line in proc.stdout.splitlines(keepends=True):
+                    if line.startswith(">"):
+                        faa_writer.write(re_fix.sub(r'\1_\2 \3', line))
+                    else:
+                        faa_writer.write(re_clean.sub('', line))
+        except Exception as e:
+            print(e, file=ferr)
+            print(f"ERROR: Phanotate failed for '{contig}', see {path}/stderr.txt")
+            return None
+
+        # Genbank > GFF, FNA (optional outputs, used for the reports)
+        try:
+            proc = subprocess.run(["genbank.py", "-f", "gff", str(gbk)], stdout=subprocess.PIPE, stderr=ferr, text=True, check=True)
+            #TODO: Filtering out tRNA from GFF until figuring out how to put them in the FAA file. Causes report to fail if they don't match.
+            with gff.open('w') as gff_writer:
+                for line in proc.stdout.splitlines(keepends=True):
+                    fields = line.split('\t')
+                    if len(fields) > 2 and fields[2] == "tRNA":
+                        continue
                     gff_writer.write(line)
 
-        command = ["genbank.py", "-f", "fna", "-o", fna, gbk]
-        subprocess.run(command, stdout=fout, stderr=ferr)
-    except Exception as e:
-        print(e, file=ferr)
-
-    ferr.close()
-    fout.close()
+            with fna.open('w') as fout:
+                subprocess.run(["genbank.py", "-f", "fna", str(gbk)], stdout=fout, stderr=ferr, check=True)
+        except Exception as e:
+            print(e, file=ferr)
 
     done.touch()
     return faa
