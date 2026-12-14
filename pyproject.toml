@@ -1,0 +1,71 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "Cerberus-X"
+version = "1.5.1"
+description = "Versatile Functional Ontology Assignments via Hidden Markov Model (HMM) searching with environmental focus of shotgun 'omics data"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE.txt"]
+authors = [
+    { name = "Jose L. Figueroa III", email = "jlfiguer@charlotte.edu" },
+    { name = "Richard A. White III", email = "rwhit101@charlotte.edu" },
+]
+requires-python = ">=3.9"
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: Unix",
+    "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+dependencies = [
+    "pandas",
+    "pyhmmer>=0.12",       # 0.12 changed names from bytes to str
+    "hydrampp",
+    "pyrodigal>=3",        # GeneFinder API, multi-sequence train()
+    "pyrodigal-gv>=0.3",   # ViralGeneFinder (pyrodigal 3 based)
+    "configargparse",
+    "metaomestats",
+    "kaleido",
+    "scikit-learn",
+    "plotly",
+    "psutil",
+    "dominate",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.urls]
+Homepage = "https://github.com/raw-lab/cerberus"
+Issues = "https://github.com/raw-lab/cerberus/issues"
+
+[tool.setuptools]
+packages = ["cerberus_x"]
+package-dir = { cerberus_x = "lib" }
+# Installed to the environment's bin/ as-is (cerberus.py is not part of the package)
+script-files = ["bin/cerberus.py", "bin/pathview-cerberus.R"]
+
+[tool.setuptools.package-data]
+cerberus_x = [
+    "*.css",
+    "*.js",
+    "*.jpg",
+    "*.yaml",
+    "DB/*.tsv",
+    "FGS/*.tar.gz",
+    "dependency_files/*",
+]
+
+[tool.setuptools.exclude-package-data]
+cerberus_x = ["__pycache__/*", "*.pyc"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
