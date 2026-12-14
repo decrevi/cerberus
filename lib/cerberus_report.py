@@ -16,7 +16,6 @@ import base64
 import re
 from dominate.util import raw
 import pandas as pd
-import importlib_resources as pkg
 import plotly.express as px
 import dominate
 from dominate.tags import *
@@ -38,10 +37,10 @@ PLOTLY_SOURCE = 'cdn'
 
 # Data resources
 #STYLESHEET = pkg.resource_stream('cerberus_x', 'style.css').read().decode()
-STYLESHEET = (pkg.files("cerberus_x") / "style.css").read_text()
+STYLESHEET = (Path(__file__).parent / "style.css").read_text()
 #ICON = base64.b64encode(pkg.resource_stream('cerberus_x', 'cerberus_logo.jpg').read()).decode()
-ICON = base64.b64encode((pkg.files("cerberus_x") / "style.css").read_bytes()).decode()
-PLOTLY = pkg.files("cerberus_x") / 'plotly-2.0.0.min.js'
+ICON = base64.b64encode((Path(__file__).parent / "cerberus_logo.jpg").read_bytes()).decode()
+PLOTLY = Path(__file__).parent / 'plotly-2.0.0.min.js'
 
 
 ######### Create Report ##########

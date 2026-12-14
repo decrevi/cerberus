@@ -9,12 +9,10 @@ import shutil
 import subprocess
 import platform
 import urllib.request as url
-import importlib_resources as pkg
 from pathlib import Path
 import hashlib
 
-
-PATHFGS = pkg.files("cerberus_x") / 'FGS'
+PATHFGS = Path(__file__).parent / "FGS"
 
 
 def get_hash(filepath):
@@ -29,14 +27,14 @@ def list_db(pathDB):
     pathDB = Path(pathDB).absolute()
     pathDB.mkdir(exist_ok=True, parents=True)
     db_tsv = Path(pathDB, "databases.tsv")
-    #try:
-    #    url.urlretrieve("https://raw.githubusercontent.com/raw-lab/MetaCerberus/main/lib/DB/databases.tsv", db_tsv)
-    #except:
-    #    print("WARNING: Failed to download database list")
-    #    if db_tsv.exists():
-    #        print("Using previously downloaded list")
-    #    else:
-    #        return dict(), dict(), dict(), dict()
+    try:
+        url.urlretrieve("https://raw.githubusercontent.com/raw-lab/cerberus/main/lib/DB/databases.tsv", db_tsv)
+    except:
+        print("WARNING: Failed to download database list")
+        if db_tsv.exists():
+            print("Using previously downloaded list")
+        else:
+            return dict(), dict(), dict(), dict()
     databases = dict()
     url_paths = dict()
     hmm_version = dict()

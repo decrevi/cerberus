@@ -96,10 +96,10 @@ def searchHMM(amino:Path, evalue:float, minscore:int, hmm:Path, outfile:Path, CP
                         continue
                     align = domain.alignment
                     try: #TODO: This block is temporarily here during a transition of pyhmmer update, where query_name is replaced with query.name
-                        query_name = hit.query_name.decode()
+                        query_name = hit.query_name
                     except:
-                        query_name = hit.query.name.decode()
-                    print(h.name.decode(), query_name, f'{h.evalue:.1E}', f"{domain.score:.1f}", h.length,
+                        query_name = hit.query.name
+                    print(h.name, query_name, f'{h.evalue:.1E}', f"{domain.score:.1f}", h.length,
                         align.target_from, align.target_to,
                         sep='\t', file=hmm_writer)
     #errfile.close
