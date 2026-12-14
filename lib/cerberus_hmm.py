@@ -103,9 +103,23 @@ def searchHMM(amino:Path, evalue:float, minscore:int, hmm:Path, outfile:Path, CP
     return outfile
 
 
+def load_lookup_ids(lookup_tsv:Path) -> set:
+    '''Return the set of IDs in the 'ID' column of a lookup table.'''
+    with open(lookup_tsv) as reader:
+        cols = reader.readline().rstrip('\r\n').split('\t')
+        i = cols.index('ID')
+        ids = set()
+        for line in reader:
+            line = line.rstrip('\r\n').split('\t')
+            if len(line) > i:
+                ids.add(line[i])
+    return ids
+
+
 # Filter HMM results
 @hydraMPP.remote
 def filterHMM(hmm_tsv:Path, outfile:Path, dbpath:Path, replace:bool=True):
+    hmm_tsv, outfile, dbpath = Path(hmm_tsv), Path(outfile), Path(dbpath)
     if not replace and outfile.exists():
         return outfile
 
@@ -118,7 +132,7 @@ def filterHMM(hmm_tsv:Path, outfile:Path, dbpath:Path, replace:bool=True):
     match = re.search(r"^KOFam_[a-z]+_([A-Z]+)", hmm_tsv.name)
     if match:
         dbLookup = dbpath.with_name(f'{match.group(1)}.tsv')
-    dbLookup = dbLookup.read_text()
+    lookup_ids = load_lookup_ids(dbLookup)
 
     BH_target = dict()
     logfile = outfile.with_suffix('.log')
@@ -137,7 +151,7 @@ def filterHMM(hmm_tsv:Path, outfile:Path, dbpath:Path, replace:bool=True):
                 print("Failed to read line:", i, hmm_tsv, file=logger)
                 continue
             # Check if Query is in the Database
-            if not re.search(query, dbLookup, re.MULTILINE):
+            if query not in lookup_ids:
                 continue
             
             # Count Proper Hits
