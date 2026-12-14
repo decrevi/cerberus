@@ -12,6 +12,8 @@
   - Requires pyhmmer >= 0.12, pyrodigal >= 3, pyrodigal-gv >= 0.3
   - Requires Python >= 3.9; setuptools is no longer a runtime dependency
 - Simplified `searchHMM` for the pyhmmer 0.12 API
+- Faster HMMER result filtering: database IDs are looked up in a set instead of regex-searching the whole lookup table for every hit
+- Bioconda recipe (`src/meta.yaml`) updated for the new packaging and dependency pins
 
 ### v1.5.1 Bug Fixes
 
@@ -22,6 +24,14 @@
 - Fixed database list download, which had been disabled
 - Fixed version check flagging every installed database as out of date (bundled list had dates instead of md5 checksums)
 - Fixed missing logo in HTML reports
+- Fixed HMMER filtering matching database IDs as substrings or regex patterns (e.g. `COG000` matched `COG0001`; IDs containing `(`, `+`, `.` could be dropped)
+- Fixed top-5 hits (`top_5.tsv`) not being the 5 best hits: they were ranked by e-value text instead of score
+- Fixed `lvlN: nan` entries in count tables when a lookup row has empty levels
+- Fixed Function counts in count tables being multiplied by the number of lookup rows for an ID (e.g. a KEGG KO listed in several pathways); this also inflated the `ID Count` statistic
+- Fixed "Protein Count (>Min Score)" leaving out proteins with exactly one hit above the minimum score
+- Fixed per-database annotation summary file names (`annotation_summary_<DB>..tsv` → `annotation_summary_<DB>.tsv`)
+- Fixed lookup warnings being overwritten between databases (now `lookup_<DB>.err`)
+- Fixed a race on the shared `complete` marker when count tables for several databases were written at once
 
 ## Version 1.5.0
 
