@@ -30,15 +30,14 @@ def loadHMMs(db_path, hmm_list:list):
         with Path(PATHDB, "databases.tsv").open() as reader:
             header = reader.readline().split()
             for line in reader:
-                name,filename,urlpath,date = line.split()[0:5]
+                name,filename,urlpath,md5 = line.split()[0:4]
                 if ".hmm" in Path(filename).suffixes:
                     if name == "KOFam":
                         name = Path(filename).with_suffix('').stem
-                        if name == "KOFam_all" and "ALL" in hmm_list:
-                            hmm_list += [name]
-                    elif b_all:
-                        hmm_list += [name]
                     DB_HMM[name] = Path(db_path, filename)
+                    # ALL: every downloaded database (KOFam_all covers the KOFam subsets)
+                    if b_all and DB_HMM[name].exists() and name not in ("KOFam_prokaryote", "KOFam_eukaryote"):
+                        hmm_list += [name]
 
     hmm_list = set(hmm_list)
     dbHMM = dict()

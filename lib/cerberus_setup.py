@@ -5,7 +5,6 @@
 
 import os
 import time
-import shutil
 import subprocess
 import platform
 import urllib.request as url
@@ -80,28 +79,48 @@ def list_db(pathDB):
     return downloaded, to_download, url_paths, hmm_version
 
 
+def file_hashes(pathDB) -> dict:
+    '''Expected md5 per filename, from databases.tsv in pathDB.'''
+    db_tsv = Path(pathDB, "databases.tsv")
+    if not db_tsv.exists():
+        return dict()
+    with db_tsv.open() as reader:
+        reader.readline()
+        return {line.split()[1]: line.split()[3] for line in reader if len(line.split()) >= 4}
+
+
 # Downloader
-def download_hmm(pathDB, url_list):
+def download_hmm(pathDB, url_list, md5:dict=None):
+    '''Download each file to a temporary name and only replace the existing file
+    once the download is complete (and matches its md5, when known), so a failed or
+    interrupted download never leaves a corrupt or missing database file.'''
+    md5 = md5 or dict()
     start = time.time()
     def progress(block, read, size):
         nonlocal start
-        down = (100*block*read) / size
-        if time.time() - start > 10:
+        if size > 0 and time.time() - start > 10:
             start = time.time()
-            print(f"Progress: {round(down,2)}%")
+            print(f"Progress: {round(min(100, (100*block*read) / size), 2)}%")
         return
 
+    ok = True
     for filename,urlpath in url_list.items():
         filepath = Path(pathDB, filename)
+        partial = filepath.with_name(filepath.name + ".part")
         print("Downloading:", filename)
         try:
-            url.urlretrieve(urlpath, filepath, reporthook=progress)
-        except:
-            print("Failed to download:", filename)
+            url.urlretrieve(urlpath, partial, reporthook=progress)
+            if filename in md5 and get_hash(partial) != md5[filename]:
+                raise ValueError("md5 checksum does not match")
+            partial.replace(filepath)
+        except Exception as e:
+            print("Failed to download:", filename, f"({e})")
+            partial.unlink(missing_ok=True)
+            ok = False
         else:
             print(f"Progress: 100%")
 
-    return
+    return ok
 
 
 # Download Database
@@ -111,6 +130,7 @@ def download(pathDB, hmms):
     print(f"Downloading Database files to {pathDB}")
     
     downloaded,to_download,urls,hmm_version = list_db(pathDB)
+    md5 = file_hashes(pathDB)
 
     if not hmms:
         if to_download:
@@ -118,15 +138,15 @@ def download(pathDB, hmms):
         else:
             print("\nAll know databases already downloaded")
         for name,filelist in to_download.items():
-            download_hmm(pathDB, urls[name])
-    
+            download_hmm(pathDB, urls[name], md5)
+
     else:
         print("This may take a few minutes...")
         for hmm in hmms:
             if hmm in downloaded:
                 print("Database exists, use --update to re-download:", hmm)
             elif hmm in to_download:
-                download_hmm(pathDB, urls[hmm])
+                download_hmm(pathDB, urls[hmm], md5)
             else:
                 print("Warning: '",hmm, "' not found in HMMs to download.")
     return
@@ -135,6 +155,7 @@ def download(pathDB, hmms):
 # Update already downloaded databases
 def update(pathDB, db_list):
     downloaded,to_download,urls,hmm_md5 = list_db(pathDB)
+    md5 = file_hashes(pathDB)
 
     # update download list
     to_download = {k:v for k,v in downloaded.items() if k in to_download}
@@ -145,27 +166,19 @@ def update(pathDB, db_list):
         print("Requested HMM databases are already up to date")
 
     for name,filelist in to_download.items():
-        print("DB_NAME:", name, filelist)
-        for filepath in filelist:
-            Path(filepath).unlink()
-        download_hmm(pathDB, urls[name])
+        print("Updating:", name)
+        # existing files are replaced only after a successful download
+        download_hmm(pathDB, urls[name], md5)
     return
 
 
-# Copy FragGeneScanRS
+# Extract FragGeneScanRS
 def FGS(pathFGS:os.PathLike = PATHFGS):
     system = platform.system()
 
     if system == "Windows":
         print("Windows is not supported")
         return None
-    subprocess.run(['tar', '-xzf', f'FragGeneScanRS-{system}.tar.gz'], cwd=PATHFGS)
+    subprocess.run(['tar', '-xzf', f'FragGeneScanRS-{system}.tar.gz'], cwd=pathFGS)
 
-    return os.path.join(PATHFGS, 'FragGeneScanRs')
-
-
-# Remove Database and FGSRS
-def remove(pathDB, pathFGS):
-    shutil.rmtree(pathDB, ignore_errors=True)
-    shutil.rmtree(os.path.join(pathFGS, "FragGeneScanRS"), ignore_errors=True)
-    return
+    return os.path.join(pathFGS, 'FragGeneScanRs')

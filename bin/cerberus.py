@@ -105,10 +105,9 @@ def main():
     setup = parser.add_argument_group('''Setup arguments''')
     setup_grp = setup.add_mutually_exclusive_group(required=False)
     setup_grp.add_argument('--setup', action="store_true", help="Setup additional dependencies [False]")
-    setup_grp.add_argument('--update', nargs='*', default=False, help="Update downloaded databases [False]")
+    setup_grp.add_argument('--update', nargs='*', default=None, help="Update downloaded databases, default is to update all out of date databases")
     setup_grp.add_argument('--list-db', action="store_true", help="List available and downloaded databases [False]")
     setup.add_argument('--download', nargs='*', default=None, help="Downloads selected HMMs. Use the option --list-db for a list of available databases, default is to download all available databases")
-    setup_grp.add_argument('--uninstall', action="store_true", help="Remove downloaded databases and FragGeneScan+ [False]")
 
     # At least one of these options are required
     input = parser.add_argument_group(f'''Input files
@@ -175,9 +174,6 @@ Example:
 
     args = parser.parse_args()
 
-    if args.uninstall:
-        cerberus_setup.remove(args.db_path, PATHFGS)
-        return 0
     if args.list_db:
         downloaded,to_download,urls,hmm_version = cerberus_setup.list_db(args.db_path)
         if downloaded:
@@ -204,7 +200,7 @@ Example:
     if args.download is not None:
         cerberus_setup.download(args.db_path, args.download)
         return 0
-    if args.update:
+    if args.update is not None: # [] (no names given) means update all
         cerberus_setup.update(args.db_path, args.update)
         return 0
 
@@ -365,7 +361,7 @@ Example:
         else:
             print(f'{item} is not a valid sequence')
     # Load FGS+ input
-    if not config['EXE_FGS'] and args.fgs:
+    if not config['EXE_FGS'] and args.fraggenescan:
         #TODO: setup FGS automatically instead
         print("WARNING: FragGeneScanRS is not installed, skipping files set to use FGS")
         args.fraggenescan = list()

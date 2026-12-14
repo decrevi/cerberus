@@ -313,10 +313,9 @@ To run a custom database, you need a HMM containing the protein family of intere
 |Argument/Option    | Function [Default]   | Usage Format    | Accepted format |            Example (Type as one line)                 |
 |:----------  | :--------------------- | :------------------ | :------------------------ | :----------------------------- |
 |  ```--setup``` |  Setup additional dependencies [False]  |  ```--setup``` |  N/A  | ```cerberus.py --setup```  |  
-| ```--update``` | Update downloaded databases [False] | ```--update``` | N/A | ```cerberus.py --update```|
+| ```--update``` | Re-download out of date databases: all of them, or only those named | ```--update [DB ...]``` | N/A | ```cerberus.py --update``` or ```cerberus.py --update COG```|
 | ```--list-db``` | List available and downloaded databases [False] | ```--list-db``` | N/A | ```cerberus.py --list-db```  | 
 | ```--download``` | Downloads selected HMMs. Use the option ```--list-db``` for a list of available databases, default is to download all available databases | ```--download [DOWNLOAD ...]``` | ```--download [.HMM FILE]``` | ```--download path/to/example/directory.hmm```  |
-| ```--uninstall``` | Remove downloaded databases and FragGeneScan+ [False] | ```--uninstall``` | N/A | ```cerberus.py --uninstall``` |
 
 #### &bull; **Input File Arguments:**
 

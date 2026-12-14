@@ -2,7 +2,6 @@ import pyhmmer
 import pytest
 
 from cerberus_x import cerberus_hmm
-from conftest import known_bug
 
 searchHMM = cerberus_hmm.searchHMM.func
 filterHMM = cerberus_hmm.filterHMM.func
@@ -40,8 +39,6 @@ def test_loadHMMs_strips_commas(tmp_path):
     assert set(cerberus_hmm.loadHMMs(tmp_path, ["COG,", "CAZy"])) == {"COG", "CAZy"}
 
 
-@known_bug("'ALL' is removed from hmm_list before the `\"ALL\" in hmm_list` "
-           "check, so --hmm ALL never includes KOFam")
 def test_loadHMMs_all_includes_kofam(tmp_path):
     _touch(tmp_path / "KOFam_all.hmm.gz")
     _touch(tmp_path / "COG.hmm.gz")
@@ -183,3 +180,10 @@ def test_load_lookup_ids(tmp_path):
     tsv = tmp_path / "X.tsv"
     tsv.write_text("L1\tID\tFunction\r\nA\tid1\tf\r\nB\tid2\t\r\n\n")
     assert cerberus_hmm.load_lookup_ids(tsv) == {"id1", "id2"}
+
+
+def test_loadHMMs_all_uses_only_downloaded(tmp_path, capsys):
+    _touch(tmp_path / "COG.hmm.gz")
+    loaded = cerberus_hmm.loadHMMs(tmp_path, ["all"])
+    assert loaded == {"COG": tmp_path / "COG.hmm.gz"}
+    assert "ERROR" not in capsys.readouterr().out

@@ -5,7 +5,7 @@ import shutil
 import pytest
 
 from cerberus_x import cerberus_setup
-from conftest import LIB, known_bug
+from conftest import LIB
 
 
 @pytest.fixture
@@ -93,8 +93,6 @@ def test_list_db_bundled_table_recognises_installed_db(tmp_path, offline):
     assert "COG" not in to_download
 
 
-@known_bug("FGS() ignores its pathFGS argument and always extracts into the "
-           "package directory")
 def test_FGS_uses_given_path(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(cerberus_setup.subprocess, "run",
@@ -103,16 +101,39 @@ def test_FGS_uses_given_path(tmp_path, monkeypatch):
     assert calls and str(calls[0]["cwd"]) == str(tmp_path)
 
 
-@known_bug("remove() deletes 'FragGeneScanRS' but the tarball extracts "
-           "'FragGeneScanRs' (case differs), so the binary is never removed")
-def test_remove_deletes_fgs_binary(tmp_path):
-    db = tmp_path / "db"
-    fgs = tmp_path / "fgs"
-    db.mkdir()
-    fgs.mkdir()
-    (fgs / "FragGeneScanRs").write_bytes(b"bin")
+# ---------- download_hmm: atomic replace + md5 check ----------
 
-    cerberus_setup.remove(db, fgs)
+def _fake_download(monkeypatch, payload):
+    def fetch(url, filename, reporthook=None):
+        with open(filename, "wb") as fh:
+            fh.write(payload)
+    monkeypatch.setattr(cerberus_setup.url, "urlretrieve", fetch)
 
-    assert not db.exists()
-    assert not (fgs / "FragGeneScanRs").exists()
+
+def test_download_hmm_replaces_after_success(tmp_path, monkeypatch):
+    (tmp_path / "COG.hmm.gz").write_bytes(b"old")
+    _fake_download(monkeypatch, b"new")
+    ok = cerberus_setup.download_hmm(tmp_path, {"COG.hmm.gz": "http://x"}, {"COG.hmm.gz": _md5(b"new")})
+    assert ok
+    assert (tmp_path / "COG.hmm.gz").read_bytes() == b"new"
+    assert not (tmp_path / "COG.hmm.gz.part").exists()
+
+
+def test_download_hmm_keeps_old_file_on_bad_md5(tmp_path, monkeypatch):
+    (tmp_path / "COG.hmm.gz").write_bytes(b"old")
+    _fake_download(monkeypatch, b"truncated")
+    ok = cerberus_setup.download_hmm(tmp_path, {"COG.hmm.gz": "http://x"}, {"COG.hmm.gz": _md5(b"new")})
+    assert not ok
+    assert (tmp_path / "COG.hmm.gz").read_bytes() == b"old"
+    assert not (tmp_path / "COG.hmm.gz.part").exists()
+
+
+def test_download_hmm_keeps_old_file_on_network_error(tmp_path, offline):
+    (tmp_path / "COG.hmm.gz").write_bytes(b"old")
+    assert not cerberus_setup.download_hmm(tmp_path, {"COG.hmm.gz": "http://x"})
+    assert (tmp_path / "COG.hmm.gz").read_bytes() == b"old"
+
+
+def test_file_hashes(tmp_path):
+    (tmp_path / "databases.tsv").write_text("name\tfilename\turl\tmd5\nCOG\tCOG.tsv\thttp://x\tabc\n")
+    assert cerberus_setup.file_hashes(tmp_path) == {"COG.tsv": "abc"}
