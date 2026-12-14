@@ -26,15 +26,17 @@ def deconSingleReads(key_value, config, subdir):
     done.unlink(missing_ok=True)
     path.mkdir(exist_ok=True, parents=True)
 
-    qc_seq = "ref="+config['QC_SEQ'] if config['QC_SEQ'] else ""
+    qc_seq = ["ref="+config['QC_SEQ']] if config['QC_SEQ'] else []
 
-    command = [config['EXE_BBDUK'], "-Xmx1g", f"in={value}", f"out={deconReads}", "qin=30", "qtrim=r", "minlen=50", "k=31", qc_seq, "hdist=1", f"stats={stats}"]
+    command = [config['EXE_BBDUK'], "-Xmx1g", f"in={value}", f"out={deconReads}", "qin=30", "qtrim=r", "minlen=50", "k=31", *qc_seq, "hdist=1", f"stats={stats}"]
     try:
         with open(f"{path}/stdout.txt", 'w') as fout, open(f"{path}/stderr.txt", 'w') as ferr:
             subprocess.run(command, check=True, stdout=fout, stderr=ferr)
     except Exception as e:
+        # not marked complete, so a resumed run tries again
         print(e)
-        print("ERROR: Failed to execute:\n", command)
+        print(f"WARNING: Failed to decontaminate '{key}', continuing with the trimmed reads. Command: {' '.join(command)}")
+        return value
 
     done.touch()
     return deconReads

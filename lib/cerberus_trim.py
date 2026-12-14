@@ -36,8 +36,10 @@ def trimSingleRead(key_value, config, subdir):
         with open(f"{path}/stdout.txt", 'w') as fout, open(f"{path}/stderr.txt", 'w') as ferr:
             subprocess.run(command, shell=True, check=True, stdout=fout, stderr=ferr)
     except Exception as e:
+        # not marked complete, so a resumed run tries again
         print(e)
-        print("Error: Failed to execute trimSingleRead: " + command)
+        print(f"WARNING: Failed to trim '{key}', continuing with untrimmed reads. Command: {command}")
+        return value
 
     done.touch()
     return trimmedRead
@@ -65,10 +67,12 @@ def trimPairedRead(key_value, config, subdir):
     command = f"{config['EXE_FASTP']} -i {value[0]} -I {value[1]} -o {trimmedReads[0]} -O {trimmedReads[1]} -p 20 -M 30 -q 30 --low_complexity_filter {adapters} -h {path}/fastp.{key}.html -j {path}/fastp.{key}.json"
     try:
         with open(f"{path}/stdout.txt", 'w') as fout, open(f"{path}/stderr.txt", 'w') as ferr:
-            subprocess.run(command, shell=True, check=False, stdout=fout, stderr=ferr)
+            subprocess.run(command, shell=True, check=True, stdout=fout, stderr=ferr)
     except Exception as e:
+        # not marked complete, so a resumed run tries again
         print(e)
-        print("Error: Failed to execute trimPairedRead: " + key_value)
+        print(f"WARNING: Failed to trim '{key}', continuing with untrimmed reads. Command: {command}")
+        return tuple(value)
 
     done.touch()
     return trimmedReads
