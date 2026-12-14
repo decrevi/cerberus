@@ -1,9 +1,10 @@
+import io
 from types import SimpleNamespace
 
+import pyrodigal
 import pytest
 
 from cerberus_x import cerberus_genecall
-from conftest import known_bug
 
 findORF_prod = cerberus_genecall.findORF_prod.func
 CONFIG = {"REPLACE": False}
@@ -42,9 +43,40 @@ def test_findORF_prod_resume(tmp_path, genome):
     assert faa.read_text() == ">cached\nM\n"
 
 
-@known_bug("single-genome training is given the raw FASTA text "
-           "(open(contig).read()), so headers and newlines are trained on as "
-           "sequence; each newline shifts the reading frame")
+def test_read_fasta(tmp_path):
+    fasta = tmp_path / "x.fna"
+    fasta.write_text(">c1 some description\nACGT\nGG\n>c2\nTTTT\n\n>c3\n")
+    assert list(cerberus_genecall.read_fasta(fasta)) == [
+        ("c1", "ACGTGG"), ("c2", "TTTT"), ("c3", ""),
+    ]
+
+
+def test_findORF_prod_single_genome_matches_pyrodigal(tmp_path, genome):
+    """Output must equal pyrodigal trained on the parsed sequences
+    (i.e. what `prodigal -p single` would do)."""
+    records = list(cerberus_genecall.read_fasta(genome))
+    finder = pyrodigal.GeneFinder(meta=False)
+    finder.train(*(seq for _, seq in records))
+    expected = io.StringIO()
+    for seq_id, seq in records:
+        finder.find_genes(seq).write_translations(expected, seq_id)
+
+    faa = findORF_prod(genome, CONFIG, tmp_path / "orf", meta=False)
+
+    assert faa.read_text() == expected.getvalue()
+
+
+def test_findORF_prod_short_genome_falls_back_to_meta(tmp_path, genome, capsys):
+    seq_id, seq = next(cerberus_genecall.read_fasta(genome))
+    short = tmp_path / "short.fna"
+    short.write_text(f">{seq_id}\n{seq[:15000]}\n")
+
+    faa = findORF_prod(short, CONFIG, tmp_path / "orf", meta=False)
+
+    assert "too short to train" in capsys.readouterr().out
+    assert len(_faa_headers(faa)) > 0
+
+
 def test_findORF_prod_trains_on_sequence_only(tmp_path, genome, monkeypatch):
     captured = []
 
