@@ -15,27 +15,13 @@ Conventions used in this suite
   the ``xfail`` marker and keep the test as a regression guard.
 """
 
-import importlib.util
-import sys
-from pathlib import Path
-
 import pytest
 
-REPO = Path(__file__).resolve().parents[1]
-LIB = REPO / "lib"
+from cerberus_runner import LIB, REPO, load_lib_as_cerberus_x
+
 DATA = REPO / "data"
 
-
-def _load_lib_as_cerberus_x():
-    spec = importlib.util.spec_from_file_location(
-        "cerberus_x", LIB / "__init__.py", submodule_search_locations=[str(LIB)]
-    )
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["cerberus_x"] = module
-    spec.loader.exec_module(module)
-
-
-_load_lib_as_cerberus_x()
+load_lib_as_cerberus_x()
 
 
 def known_bug(reason, **kwargs):

@@ -1,7 +1,6 @@
 import pytest
 
 from cerberus_x import Chunker
-from conftest import known_bug
 
 
 @pytest.mark.parametrize(
@@ -56,8 +55,6 @@ def test_create_chunks_single_chunk_when_small(tmp_path):
     assert len(chunks) == 1
 
 
-@known_bug("create_chunks returns glob(dest/*), so stale files left in the "
-           "chunk directory from an earlier run are searched again")
 def test_create_chunks_ignores_stale_files(tmp_path):
     dest = tmp_path / "chunks"
     dest.mkdir()
