@@ -7,8 +7,6 @@ Uses Hidden Markov Model (HMM) searching with environmental focus of shotgun met
 """
 
 
-__version__     = "1.5.1"
-__date__        = "December 2026"
 __author__      = "Jose L. Figueroa III, Richard A. White III"
 __copyright__   = "Copyright 2022-2026"
 
@@ -23,6 +21,7 @@ import socket
 import hydraMPP as hydra
 
 # our package import
+from cerberus_x import __version__, __date__
 from cerberus_x import (
     cerberus_setup, cerberus_hmm, cerberus_pipeline
 )

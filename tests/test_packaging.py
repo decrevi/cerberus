@@ -6,14 +6,18 @@ from conftest import REPO
 
 
 def _pyproject_version():
+    """The package version: pyproject.toml reads it from cerberus_x.__version__ (lib/__init__.py)."""
     text = (REPO / "pyproject.toml").read_text()
-    return re.search(r'^version\s*=\s*"([^"]+)"', text, re.MULTILINE).group(1)
+    assert re.search(r'^dynamic\s*=\s*\["version"\]', text, re.MULTILINE)
+    assert 'version = { attr = "cerberus_x.__version__" }' in text
+    from cerberus_x import __version__
+    return __version__
 
 
-def test_cli_version_matches_pyproject():
+def test_cli_uses_package_version():
     cli = (REPO / "bin" / "cerberus.py").read_text()
-    cli_version = re.search(r'^__version__\s*=\s*"([^"]+)"', cli, re.MULTILINE).group(1)
-    assert cli_version == _pyproject_version()
+    assert "from cerberus_x import __version__" in cli
+    assert not re.search(r'^__version__\s*=', cli, re.MULTILINE)
 
 
 def test_changelog_top_entry_matches_pyproject():

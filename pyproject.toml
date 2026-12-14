@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "Cerberus-X"
-version = "1.5.1"
+dynamic = ["version"]
 description = "Versatile Functional Ontology Assignments via Hidden Markov Model (HMM) searching with environmental focus of shotgun 'omics data"
 readme = "README.md"
 license = "BSD-3-Clause"
@@ -52,6 +52,9 @@ packages = ["cerberus_x"]
 package-dir = { cerberus_x = "lib" }
 # Installed to the environment's bin/ as-is (cerberus.py is not part of the package)
 script-files = ["bin/cerberus.py", "bin/pathview-cerberus.R"]
+
+[tool.setuptools.dynamic]
+version = { attr = "cerberus_x.__version__" } # lib/__init__.py
 
 [tool.setuptools.package-data]
 cerberus_x = [
