@@ -18,9 +18,14 @@ import hydraMPP
 
 @hydraMPP.remote
 def top5(hmm_tsv:Path, outfile:Path):
-    outfile.parent.mkdir(0o777, True, True)
+    outfile = Path(outfile)
+    outfile.parent.mkdir(parents=True, exist_ok=True)
 
-    # Calculate Best Hit
+    # best hit first: highest score, then lowest e-value
+    def rank(match):
+        return (-match[4], float(match[3]))
+
+    # Calculate Best Hits, keeping the top 5 per target
     BH_top5 = {}
     with open(hmm_tsv, "r") as reader:
         reader.readline()
@@ -33,23 +38,17 @@ def top5(hmm_tsv:Path, outfile:Path):
             hmm = line[7]
             ec = '' #TODO: Match query to EC
 
-            # store top 5 per query
-            match = [target, query, ec, e_value, score, hmm]
-            if target not in BH_top5:
-                BH_top5[target] = [match]
-            elif len(BH_top5[target]) < 5:
-                BH_top5[target].append(match)
-            else:
-                BH_top5[target].sort(key = lambda x: x[3], reverse=False)
-                if score > float(BH_top5[target][0][3]):
-                    BH_top5[target][0] = match
+            hits = BH_top5.setdefault(target, [])
+            hits.append([target, query, ec, e_value, score, hmm])
+            if len(hits) > 5:
+                hits.sort(key=rank)
+                hits.pop()
 
     # Save Top 5 hits tsv rollup
     with outfile.open('w') as writer:
         print("Target Name", "ID", "EC value", "E-Value (sequence)", "Score (domain)", "hmmDB", sep='\t', file=writer)
         for target in sorted(BH_top5.keys()):
-            BH_top5[target].sort(key = lambda x: x[3], reverse=True)
-            for line in BH_top5[target]:
+            for line in sorted(BH_top5[target], key=rank):
                 print(*line, sep='\t', file=writer)
     return outfile
 
@@ -94,7 +93,6 @@ def parseHmmer(hmm_tsv, config, subdir, dbname, dbpath):
             except:
                 continue
             if score < minscore:            # Skip scores less than minscore
-                print("DEBUG: MINSCORE DETECTED")
                 continue
 
             # store top 5 per query
@@ -161,7 +159,8 @@ def rollup(COUNTS:dict, dbname:str, dbpath:Path, outpath:str):
 
     dbRollup = [cols+['Count']]
     count_file = Path(outpath, f'counts_{dbname}.tsv')
-    with count_file.open('w') as count_writer, Path(outpath, 'lookup.err').open('w') as errlog:
+    # one error log per database: parseHmmer runs for each database in parallel in the same folder
+    with count_file.open('w') as count_writer, Path(outpath, f'lookup_{dbname}.err').open('w') as errlog:
         print('ID', 'count', sep='\t', file=count_writer)
         for ID,count in sorted(COUNTS.items()):
             if ID in dbLookup:
@@ -181,39 +180,39 @@ def rollup(COUNTS:dict, dbname:str, dbpath:Path, outpath:str):
 def createCountTables(rollup_files:dict, subdir:Path, replace=False):
     subdir = Path(subdir)
     subdir.mkdir(parents=True, exist_ok=True)
-    done = Path(subdir, "complete")
     dfCounts = dict()
+    re_level = re.compile(r"^L(\d+)$")
 
     for dbName,filepath in rollup_files.items():
+        # written atomically (tmp + rename), so an existing file is complete
         outfile = Path(subdir, f"rollup-counts_{dbName}.tsv")
-        if not replace and done.exists() and outfile.exists():
+        if not replace and outfile.exists():
             dfCounts[dbName] = outfile
             continue
-        done.unlink(missing_ok=True)
 
         try:
-            df = pd.read_csv(filepath, sep='\t')
+            # keep empty cells as '' (not NaN, which is truthy)
+            df = pd.read_csv(filepath, sep='\t', dtype=str, keep_default_na=False)
         except:
             continue
+        level_cols = [(col, re_level.match(col).group(1)) for col in df.columns if re_level.match(col)]
         dictCount = {}
-        for i,row in df.iterrows():
-            for colName,colData in row.items():
-                if not colName.startswith('L'):
-                    continue
-                level = colName[1]
-                name = colData
-                if name:
-                    name = f"lvl{level}: {name}"
+        for values in df.itertuples(index=False, name=None):
+            row = dict(zip(df.columns, values))
+            count = int(row['Count'])
+            # Levels: counted once per lookup row (an ID may be in several pathways)
+            for colName,level in level_cols:
+                if row[colName]:
+                    name = f"lvl{level}: {row[colName]}"
                     if name not in dictCount:
                         dictCount[name] = [level, 0, ""]
-                    dictCount[name][1] += row['Count']
-            name = row.Function
-            if not name:
+                    dictCount[name][1] += count
+            # Function: counted once per ID, even if the ID has several lookup rows
+            if not row['Function']:
                 continue
-            name = f"{row.ID}: {name}"
+            name = f"{row['ID']}: {row['Function']}"
             if name not in dictCount:
-                dictCount[name] = ['Function', 0, row.ID]
-            dictCount[name][1] += row['Count']
+                dictCount[name] = ['Function', count, row['ID']]
         data = {
         'Id':[x[2] for x in dictCount.values()],
         'Name':list(dictCount.keys()),
@@ -221,11 +220,11 @@ def createCountTables(rollup_files:dict, subdir:Path, replace=False):
         'Count':[x[1] for x in dictCount.values()]}
 
         df = pd.DataFrame(data=data)
-        df.fillna(0, inplace=True)
-        df.to_csv(outfile, index=False, header=True, sep='\t')
+        tmpfile = outfile.with_suffix('.tmp')
+        df.to_csv(tmpfile, index=False, header=True, sep='\t')
+        tmpfile.replace(outfile)
         dfCounts[dbName] = outfile
 
-    done.touch()
     return dfCounts
 
 
