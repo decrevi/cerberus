@@ -240,3 +240,11 @@ def test_convertHMMER_rejects_tblout(tmp_path, capsys):
     assert convertHMMER(src, tmp_path / "out.tsv", 1e-9, 25) is None
     assert "--domtblout" in capsys.readouterr().out
     assert not (tmp_path / "out.tsv").exists()
+
+
+def test_loadHMMs_prefers_db_path_list(tmp_path):
+    """A database added to the (downloaded) list in --db-path is recognised."""
+    (tmp_path / "databases.tsv").write_text(
+        "name\tfilename\turl\tmd5\nNewDB\tNewDB.hmm.gz\thttp://x\t" + "0" * 32 + "\n")
+    hmm = _touch(tmp_path / "NewDB.hmm.gz")
+    assert cerberus_hmm.loadHMMs(tmp_path, ["NewDB"]) == {"NewDB": hmm}

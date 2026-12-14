@@ -4,6 +4,8 @@
 """
 
 import os
+import re
+import shutil
 import time
 import subprocess
 import platform
@@ -12,6 +14,8 @@ from pathlib import Path
 import hashlib
 
 PATHFGS = Path(__file__).parent / "FGS"
+DB_LIST_BUNDLED = Path(__file__).parent / "DB" / "databases.tsv"
+DB_LIST_URL = "https://raw.githubusercontent.com/raw-lab/cerberus/main/lib/DB/databases.tsv"
 
 
 def get_hash(filepath):
@@ -22,18 +26,47 @@ def get_hash(filepath):
     return md5.hexdigest()
 
 
+def valid_db_list(path) -> bool:
+    '''True if path is a database list with columns name, filename, url, md5 (and md5 checksums)'''
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError:
+        return False
+    if not lines or lines[0].split() != ["name", "filename", "url", "md5"]:
+        return False
+    rows = [line.split() for line in lines[1:] if line.strip()]
+    return bool(rows) and all(len(row) == 4 and re.fullmatch(r"[0-9a-f]{32}", row[3]) for row in rows)
+
+
+def update_db_list(pathDB:Path) -> Path:
+    '''Put the latest database list in pathDB/databases.tsv: the online list if it is valid,
+    otherwise a valid list already there, otherwise the list included with Cerberus.'''
+    db_tsv = Path(pathDB, "databases.tsv")
+    partial = db_tsv.with_name("databases.tsv.part")
+    try:
+        url.urlretrieve(DB_LIST_URL, partial)
+        if valid_db_list(partial):
+            partial.replace(db_tsv)
+            return db_tsv
+        print("WARNING: The online database list is not in the expected format (name, filename, url, md5), ignoring it")
+    except Exception:
+        print("WARNING: Failed to download database list")
+    finally:
+        partial.unlink(missing_ok=True)
+    if valid_db_list(db_tsv):
+        print("Using previously downloaded list")
+    elif db_tsv.resolve() != DB_LIST_BUNDLED.resolve() and valid_db_list(DB_LIST_BUNDLED):
+        print("Using the database list included with Cerberus")
+        shutil.copyfile(DB_LIST_BUNDLED, db_tsv)
+    return db_tsv
+
+
 def list_db(pathDB):
     pathDB = Path(pathDB).absolute()
     pathDB.mkdir(exist_ok=True, parents=True)
-    db_tsv = Path(pathDB, "databases.tsv")
-    try:
-        url.urlretrieve("https://raw.githubusercontent.com/raw-lab/cerberus/main/lib/DB/databases.tsv", db_tsv)
-    except:
-        print("WARNING: Failed to download database list")
-        if db_tsv.exists():
-            print("Using previously downloaded list")
-        else:
-            return dict(), dict(), dict(), dict()
+    db_tsv = update_db_list(pathDB)
+    if not db_tsv.exists():
+        return dict(), dict(), dict(), dict()
     databases = dict()
     url_paths = dict()
     hmm_version = dict()

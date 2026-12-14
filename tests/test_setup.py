@@ -1,6 +1,7 @@
 import hashlib
 import re
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -58,8 +59,50 @@ def test_list_db_flags_outdated_file(tmp_path, offline):
     assert "COG" in to_download
 
 
-def test_list_db_offline_without_table(tmp_path, offline):
-    assert cerberus_setup.list_db(tmp_path) == ({}, {}, {}, {})
+def test_list_db_offline_without_table_uses_bundled(tmp_path, offline):
+    downloaded, to_download, urls, _ = cerberus_setup.list_db(tmp_path)
+    assert downloaded == {}
+    assert "COG" in to_download and "COG.hmm.gz" in urls["COG"]
+    assert (tmp_path / "databases.tsv").read_text() == (LIB / "DB" / "databases.tsv").read_text()
+
+
+DATE_TABLE = "name\tfilename\turl\tdate\nCOG\tCOG.hmm.gz\thttp://x/2\t2024/03/13\n"
+
+
+def _serve(monkeypatch, text):
+    def fetch(url, filename, reporthook=None):
+        Path(filename).write_text(text)
+    monkeypatch.setattr(cerberus_setup.url, "urlretrieve", fetch)
+
+
+def test_list_db_ignores_invalid_online_table(tmp_path, monkeypatch):
+    """An online list without md5 checksums (e.g. the old 'date' table) must not
+    replace a valid local list."""
+    local = f"name\tfilename\turl\tmd5\nCOG\tCOG.hmm.gz\thttp://x/2\t{_md5(b'hmm')}\n"
+    (tmp_path / "databases.tsv").write_text(local)
+    (tmp_path / "COG.hmm.gz").write_bytes(b"hmm")
+    _serve(monkeypatch, DATE_TABLE)
+
+    downloaded, to_download, _, _ = cerberus_setup.list_db(tmp_path)
+
+    assert (tmp_path / "databases.tsv").read_text() == local
+    assert "COG" in downloaded and "COG" not in to_download
+    assert not (tmp_path / "databases.tsv.part").exists()
+
+
+def test_list_db_uses_valid_online_table(tmp_path, monkeypatch):
+    online = f"name\tfilename\turl\tmd5\nPFAM\tPFAM.hmm.gz\thttp://x/3\t{_md5(b'pfam')}\n"
+    (tmp_path / "databases.tsv").write_text(DATE_TABLE)
+    _serve(monkeypatch, online)
+    cerberus_setup.list_db(tmp_path)
+    assert (tmp_path / "databases.tsv").read_text() == online
+
+
+def test_valid_db_list(tmp_path):
+    assert cerberus_setup.valid_db_list(LIB / "DB" / "databases.tsv")
+    (tmp_path / "d.tsv").write_text(DATE_TABLE)
+    assert not cerberus_setup.valid_db_list(tmp_path / "d.tsv")
+    assert not cerberus_setup.valid_db_list(tmp_path / "missing.tsv")
 
 
 def test_list_db_url(tmp_path, offline):

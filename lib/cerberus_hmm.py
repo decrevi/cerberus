@@ -26,8 +26,12 @@ def loadHMMs(db_path, hmm_list:list):
         b_all = True
         hmm_list = [item for item in hmm_list if item not in ["ALL", "All", "all"]]
 
-    if Path(PATHDB, "databases.tsv").exists():
-        with Path(PATHDB, "databases.tsv").open() as reader:
+    # the list downloaded to db_path (may list newer databases), else the one included with Cerberus
+    db_list = Path(db_path, "databases.tsv")
+    if not db_list.exists():
+        db_list = Path(PATHDB, "databases.tsv")
+    if db_list.exists():
+        with db_list.open() as reader:
             header = reader.readline().split()
             for line in reader:
                 name,filename,urlpath,md5 = line.split()[0:4]
