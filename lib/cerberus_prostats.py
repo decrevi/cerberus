@@ -11,6 +11,39 @@ import statistics as stat
 import hydraMPP
 
 
+# Phanotate IDs look like 'contig_CDS_[1..465]', its protein names 'contig_CDS_1_465'
+RE_PHANOTATE_ID = re.compile(r'\[(\d+)\.\.(\d+)\]')
+
+def read_gff(gff:Path) -> list:
+    '''Feature rows of a GFF file, in file order, as (ID, [9 columns]).
+    Stops at a ##FASTA section. Phanotate style IDs are normalised to the protein names.'''
+    rows = list()
+    with open(gff) as reader:
+        for line in reader:
+            if line.startswith("##FASTA"):
+                break
+            if line.startswith("#") or not line.strip():
+                continue
+            fields = line.rstrip('\r\n').split('\t')
+            if len(fields) < 9:
+                continue
+            match = re.search(r'(?:^|;)ID=([^;]+)', fields[8])
+            feature_id = RE_PHANOTATE_ID.sub(r'\1_\2', match.group(1)) if match else None
+            rows.append((feature_id, fields))
+    return rows
+
+
+def match_gff(gff_rows:list, proteins:list) -> dict:
+    '''Map protein names to their GFF columns: by ID, or by position when the GFF
+    has no matching IDs and one feature per protein.'''
+    by_id = {feature_id: fields for feature_id,fields in gff_rows if feature_id}
+    if any(name in by_id for name in proteins):
+        return {name: by_id[name] for name in proteins if name in by_id}
+    if len(gff_rows) == len(proteins):
+        return {name: fields for name,(_,fields) in zip(proteins, gff_rows)}
+    return dict()
+
+
 @hydraMPP.remote
 def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, summary_out:Path, fasta_prefix:Path):
 
@@ -30,7 +63,7 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
                     while line:
                         if line.startswith('>'):
                             break
-                        length += len(line.strip())
+                        length += len(line.strip().replace('*', '')) # amino acids, without the stop
                         line = reader.readline()
                     proteins[name] = dict(count=0, found=0, length=length)
                     continue
@@ -79,7 +112,7 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
     # Annotate proteins
     #TODO: use evalue as well as score for best comparison
     # Load Lookup Tables, create header
-    header = ["target", "product", "best_hit", "HMM", "evalue", "score", "EC", "gene", "ORF_start", "ORF_end", "ORF_length-aa", "product_start", "product_end", "product_length"]
+    header = ["target", "product", "best_hit", "HMM", "evalue", "score", "EC", "gene", "ORF_start", "ORF_end", "ORF_length-aa", "hit_start", "hit_end", "hit_length-aa"]
     empty = ["" for x in header][2:]
     dfLookup = dict()
     hmmFiles = dict()
@@ -94,12 +127,10 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
         dfLookup[dbname] = pd.read_csv(dbLookup, sep='\t').fillna('')
         # open outfile for hmm matches
         hmmFiles[dbname] = open(summary_out.with_name(f"annotation_summary_{dbname}{summary_out.suffix}"), 'w')
-        print("target", "product", "best_hit", "evalue", "score", "EC", "gene", "ORF_start", "ORF_end", "ORF_length-aa", "product_start", "product_end", "product_length", sep='\t', file=hmmFiles[dbname])
+        print("target", "product", "best_hit", "evalue", "score", "EC", "gene", "ORF_start", "ORF_end", "ORF_length-aa", "hit_start", "hit_end", "hit_length-aa", sep='\t', file=hmmFiles[dbname])
+    # ORF coordinates on the contigs, from the gene caller's GFF
     gff = Path(faa).with_suffix(".gff") if faa else None
-    if gff and gff.exists():
-        gff = [x.split() for x in open(gff).readlines() if not x.startswith("#")]
-    else:
-        gff = None
+    gff = match_gff(read_gff(gff), list(proteins)) if gff and gff.exists() else dict()
 
     # Annotated protein FASTA (only when the protein sequences are available)
     faa_reader = open(faa) if faa else None
@@ -117,8 +148,8 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
     with open(summary_out, 'w') as writer:
         print(*header, sep='\t', file=writer)
         for i,target in enumerate(proteins.keys()):
-            if gff:
-                orf_start, orf_end = gff[i][3:5]
+            if target in gff:
+                orf_start, orf_end = gff[target][3:5]
             else:
                 orf_start,orf_end = ["N/A", "N/A"]
             orf_length_aa = proteins[target]['length']
@@ -139,7 +170,7 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
                     try: gene = rows.iloc[0].Gene
                     except: pass
                 orf_length_aa = proteins[target]['length']
-                annotate = [name, query, dbname, eval, score, EC, gene, orf_start, orf_end, orf_length_aa, start, end, end-start]
+                annotate = [name, query, dbname, eval, score, EC, gene, orf_start, orf_end, orf_length_aa, start, end, end-start+1]
                 print(target, *annotate, sep='\t', file=writer)
 
                 write_protein(target, name)
@@ -160,11 +191,11 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
                     else:
                         print("WARNING, query not in lookup:", target, dbname, query)
                     # add match to corresponding file
-                    annotation = [name, query, eval, score, EC, gene, orf_start, orf_end, start, end, end-start, length_orf]
+                    annotation = [name, query, eval, score, EC, gene, orf_start, orf_end, orf_length_aa, start, end, end-start+1]
                     print(target, *annotation, sep='\t', file=hmmFiles[dbname])
                     # keep track of db names with matches
                     if dbname not in annotations:
-                        annotations[dbname] = [name, query, eval, score, EC, gene, orf_start, orf_end, start, end, end-start, length_orf]
+                        annotations[dbname] = annotation
                 # if db name wasn't in a match, mark target as hypothetical for that db
                 for dbname in dbhmms.keys():
                     if dbname not in annotations:

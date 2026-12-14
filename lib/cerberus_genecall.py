@@ -133,6 +133,7 @@ def findORF_phanotate(contig, config, subdir, meta=False):
 
     re_fix = re.compile(r'\[(\d+)\.\.(\d+)\] \[(.+)\]')
     re_clean = re.compile(r'[+*#]')
+    re_id = re.compile(r'\[(\d+)\.\.(\d+)\]')
     with Path(path, "stderr.txt").open('w') as ferr:
         try:
             # Phanotate > genbank file
@@ -161,7 +162,8 @@ def findORF_phanotate(contig, config, subdir, meta=False):
                     fields = line.split('\t')
                     if len(fields) > 2 and fields[2] == "tRNA":
                         continue
-                    gff_writer.write(line)
+                    # IDs 'contig_CDS_[1..465]' -> 'contig_CDS_1_465', the protein names in the .faa
+                    gff_writer.write(re_id.sub(r'\1_\2', line))
 
             with fna.open('w') as fout:
                 subprocess.run(["genbank.py", "-f", "fna", str(gbk)], stdout=fout, stderr=ferr, check=True)

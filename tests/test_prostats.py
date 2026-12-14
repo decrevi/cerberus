@@ -56,3 +56,58 @@ def test_getStats_counts_single_hit_proteins(stats_run):
 def test_getStats_per_db_summary_filename(stats_run):
     _, summary, _ = stats_run
     assert (summary.parent / "annotation_summary_COG.tsv").exists()
+
+
+# ---------- column values ----------
+
+@pytest.fixture
+def stats_run_gff(tmp_path, lookup_db):
+    """Two proteins (with stop '*'), a GFF listing them in a different order, two hits for p1."""
+    faa = tmp_path / "proteins.faa"
+    faa.write_text(">p1\nMKKLLAAA*\n>p2\nMSSS*\n")
+    faa.with_suffix(".gff").write_text(
+        "##gff-version 3\n"
+        "ctg\tcaller\tCDS\t100\t114\t.\t-\t0\tID=p2;note=x\n"
+        "ctg\tcaller\tCDS\t1\t27\t.\t+\t0\tID=p1;note=y\n")
+    hits = tmp_path / "filtered-COG.tsv"
+    hits.write_text(
+        "target\tquery\te-value\tscore\tlength\tstart\tend\n"
+        "p1\tCOG0002\t1e-30\t100.0\t9\t2\t7\n"
+        "p1\tCOG0001\t1e-10\t70.0\t9\t1\t3\n")
+    summary = tmp_path / "final" / "final_annotation_summary.tsv"
+    summary.parent.mkdir()
+    getStats(faa, {"COG": hits}, {}, 60, {"COG": lookup_db}, summary, tmp_path / "final" / "a.faa")
+    return summary
+
+
+def test_getStats_columns(stats_run_gff):
+    df = pd.read_csv(stats_run_gff, sep="\t", dtype=str).fillna("").set_index("target")
+    p1, p2 = df.loc["p1"], df.loc["p2"]
+    assert (p1.ORF_start, p1.ORF_end) == ("1", "27")        # matched by GFF ID, not by line order
+    assert (p2.ORF_start, p2.ORF_end) == ("100", "114")
+    assert p1["ORF_length-aa"] == "8"                       # stop '*' not counted
+    assert (p1.best_hit, p1.hit_start, p1.hit_end, p1["hit_length-aa"]) == ("COG0002", "2", "7", "6")  # inclusive
+
+
+def test_getStats_per_db_file_matches_header(stats_run_gff):
+    per_db = pd.read_csv(stats_run_gff.with_name("annotation_summary_COG.tsv"), sep="\t", dtype=str).fillna("")
+    best = per_db[per_db.target == "p1"].iloc[0]  # all hits are listed, best first
+    assert (best.best_hit, best.ORF_start, best.ORF_end, best["ORF_length-aa"]) == ("COG0002", "1", "27", "8")
+    assert (best.hit_start, best.hit_end, best["hit_length-aa"]) == ("2", "7", "6")
+    assert list(per_db[per_db.target == "p1"].best_hit) == ["COG0002", "COG0001"]
+    hypothetical = per_db[per_db.target == "p2"].iloc[0]
+    assert (hypothetical["product"], hypothetical.ORF_start, hypothetical["ORF_length-aa"]) == ("Hypothetical", "100", "4")
+
+
+def test_read_gff_normalises_phanotate_ids(tmp_path):
+    gff = tmp_path / "x.gff"
+    gff.write_text("##gff-version 3\nctg\tNone\tCDS\t1\t465\t.\t+\t.\tID=ctg_CDS_[1..465];note=a;\n"
+                   "##FASTA\n>ctg\nACGT\n")
+    rows = cerberus_prostats.read_gff(gff)
+    assert [r[0] for r in rows] == ["ctg_CDS_1_465"]
+
+
+def test_match_gff_by_position_without_ids():
+    rows = [(None, ["c", ".", "CDS", "1", "9"]), (None, ["c", ".", "CDS", "20", "29"])]
+    assert cerberus_prostats.match_gff(rows, ["a", "b"])["b"][3] == "20"
+    assert cerberus_prostats.match_gff(rows, ["a"]) == {}  # counts differ: no guessing

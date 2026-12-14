@@ -14,7 +14,10 @@ import pandas as pd
 import plotly.express as px
 import dominate
 from dominate.tags import *
+import csv
 import hydraMPP
+
+from cerberus_x.cerberus_prostats import read_gff, match_gff
 
 
 # standard html header to include plotly script
@@ -363,6 +366,57 @@ def write_HTML_files(outfile, figure, sample, name):
 
 # Save Annotated GFF and GenBank files
 #TODO: Add embl
+
+# GFF3 reserved characters in attribute values
+GFF_ESCAPE = {'%': '%25', ';': '%3B', '=': '%3D', '&': '%26', ',': '%2C', '\t': '%09', '\n': '%0A'}
+
+def gff_attributes(feature_id:str, summ:dict) -> list:
+    '''GFF3 attributes for one protein, from its row in final_annotation_summary.tsv'''
+    def esc(value):
+        return ''.join(GFF_ESCAPE.get(c, c) for c in str(value))
+    attributes = [("ID", feature_id), ("Name", summ.get("product") or "Hypothetical")]
+    if summ.get("best_hit"):
+        attributes += [("Alias", summ["best_hit"]), ("Dbxref", f"{summ['HMM']}:{summ['best_hit']}"),
+                       ("evalue", summ["evalue"]), ("score", summ["score"])]
+        if summ.get("EC"):
+            attributes += [("ec_number", summ["EC"])]
+        # HMM alignment on the protein (amino acids)
+        attributes += [("hit_start", summ["hit_start"]), ("hit_end", summ["hit_end"]),
+                       ("hit_length", summ["hit_length-aa"])]
+    return [(key, esc(value)) for key,value in attributes]
+
+
+def gtf_attributes(feature_id:str, summ:dict) -> str:
+    '''GTF attributes (gene_id "x"; transcript_id "x"; ...)'''
+    def quote(value):
+        return '"' + str(value).replace('\\', '\\\\').replace('"', '\\"') + '"'
+    attributes = [("gene_id", feature_id), ("transcript_id", feature_id), ("product", summ.get("product") or "Hypothetical")]
+    if summ.get("best_hit"):
+        attributes += [("db_xref", f"{summ['HMM']}:{summ['best_hit']}")]
+    return ' '.join(f"{key} {quote(value)};" for key,value in attributes)
+
+
+def read_summary(summary:Path) -> dict:
+    '''final_annotation_summary.tsv rows by target'''
+    with open(summary) as reader:
+        return {row["target"]: row for row in csv.DictReader(reader, delimiter='\t')}
+
+
+def write_gff_summary(summary:Path, fasta:Path, out_gff:Path):
+    '''GFF without coordinates, for gene callers that write no GFF (e.g. FragGeneScanRs)'''
+    with open(out_gff, 'w') as writer:
+        print("##gff-version 3", file=writer)
+        for target,summ in read_summary(summary).items():
+            data = [target.split('_')[0], ".", ".", ".", ".", ".", ".", "."]
+            print(*data, ';'.join(f"{k}={v}" for k,v in gff_attributes(target, summ)), sep='\t', file=writer)
+        if fasta and Path(fasta).exists():
+            print("##FASTA", file=writer)
+            with open(fasta) as read_fasta:
+                for line in read_fasta:
+                    writer.write(line)
+    return out_gff
+
+
 @hydraMPP.remote
 def write_datafiles(gff:Path, fasta:Path, amino:Path, summary:Path, out_gff:Path, out_genbank:Path):
     # Create amino acid index
@@ -375,30 +429,24 @@ def write_datafiles(gff:Path, fasta:Path, amino:Path, summary:Path, out_gff:Path
                 faa_idx[line] = read_faa.tell()
             line_faa = read_faa.readline()
 
-    # Read in GFF data
-    gff_data = dict()
+    # Annotated GFF/GTF: gene caller features (matched to proteins by ID) + annotations
+    summaries = read_summary(summary)
+    features = match_gff(read_gff(gff), list(summaries))
+    gff_data = dict() # seqid -> [(gff columns, ID, summary row)]
     with out_gff.open('w') as writer_gff, out_gff.with_suffix(".gtf").open('w') as writer_gtf:
-        print("##gff-version 2", file=writer_gtf)
-        with open(gff) as read_gff, summary.open() as read_summary:
-            read_summary.readline()
-            for line in read_gff:
-                if line.startswith('#'):
+        print("##gff-version 3", file=writer_gff)
+        with open(gff) as read_gff_file: # keep the gene caller's comment lines (sequence regions, models)
+            for line in read_gff_file:
+                if line.startswith("##FASTA"):
+                    break
+                if line.startswith('#') and not line.startswith("##gff-version"):
                     writer_gff.write(line)
-                else:
-                    data = line.split('\t')[0:8]
-                    summ = read_summary.readline().split('\t')
-                    attributes = [f"ID={summ[0]}", f"Name={summ[1]}",
-                                        f"Alias={summ[2]}", f"Dbxref={summ[3]}", f"evalue={summ[4]}",
-                                        f"product_start={summ[10]}", f"product_end={summ[11]}", f"product_length={summ[12]}"]
-                    print(*data, ';'.join(attributes), sep='\t', file=writer_gff)
-                    print(*data, ';'.join(attributes), sep='\t', file=writer_gtf)
-                    if data[0] not in gff_data:
-                        gff_data[data[0]] = list()
-                    att = dict()
-                    for a in attributes:
-                        a = a.split('=')
-                        att[a[0]] = a[1]
-                    gff_data[data[0]] += [data + [att]]
+        for feature_id,fields in features.items():
+            summ = summaries[feature_id]
+            data = fields[0:8]
+            print(*data, ';'.join(f"{k}={v}" for k,v in gff_attributes(feature_id, summ)), sep='\t', file=writer_gff)
+            print(*data, gtf_attributes(feature_id, summ), sep='\t', file=writer_gtf)
+            gff_data.setdefault(data[0], []).append((data, feature_id, summ))
 
         # Write contigs to end of GFF (ROARY compatible)
         # Create GENBANK template
@@ -439,23 +487,24 @@ def write_datafiles(gff:Path, fasta:Path, amino:Path, summary:Path, out_gff:Path
                     # get gff data
                     locus = locus.split()[0]
                     if locus in gff_data:
-                        for data in gff_data[locus]:
-                            attributes = data[-1]
+                        for data,feature_id,summ in gff_data[locus]:
                             start = data[3]
                             end = data[4]
                             if data[6] == '+':
                                 print(f'{"     CDS":<21}{f"{start}..{end}"}', file=writer_gbk)
                             else:
-                                print(f'{"     CDS":<21}{f"complement ({start}..{end})"}', file=writer_gbk)
-                            print(f'{"":<21}/codon_start={int(data[7])+1}', file=writer_gbk)
-                            print(f'{"":<21}/product="{attributes["Name"]}"', file=writer_gbk)
-                            print(f'{"":<21}/db_xref="{attributes["Dbxref"]}"', file=writer_gbk)
+                                print(f'{"     CDS":<21}{f"complement({start}..{end})"}', file=writer_gbk)
+                            phase = int(data[7]) if data[7].isdigit() else 0 # '.' when not given
+                            print(f'{"":<21}/codon_start={phase+1}', file=writer_gbk)
+                            print(f'{"":<21}/product="{summ.get("product") or "Hypothetical"}"', file=writer_gbk)
+                            if summ.get("best_hit"):
+                                print(f'{"":<21}/db_xref="{summ["HMM"]}:{summ["best_hit"]}"', file=writer_gbk)
                             # load translation from amino acid sequence file, using previously created index
                             translation = f'/translation="'
                             seq_faa = []
-                            if attributes["ID"] in faa_idx:
+                            if feature_id in faa_idx:
                                 with open(amino) as read_faa:
-                                    read_faa.seek(faa_idx[attributes["ID"]])
+                                    read_faa.seek(faa_idx[feature_id])
                                     for line_faa in read_faa:
                                         if line_faa.startswith(">"):
                                             break

@@ -406,6 +406,23 @@ To run a custom database, you need a HMM containing the protein family of intere
 | rollup.tsv | All levels of hierachical steps that is tab-separated file from various databases| 1.3 |
 | .tsv | Final Annotation summary, Tab-separated file of all features from various databases| 1.3 |
 
+#### Annotation summary columns
+
+`final/annotations-<sample>/final_annotation_summary.tsv` has one row per protein with its best hit across all databases. `annotation_summary_<DB>.tsv` lists every hit in one database (best first, without the `HMM` column).
+
+| Column | Description |
+|:--|:--|
+| `target` | Protein (ORF) name |
+| `product` | Function of the best hit, from the database lookup table (`Hypothetical` if no hit) |
+| `best_hit` | ID of the best matching HMM |
+| `HMM` | Database of the best hit |
+| `evalue` | Full sequence E-value of the hit |
+| `score` | Domain bit score of the hit |
+| `EC`, `gene` | EC number and gene name from the lookup table, when available |
+| `ORF_start`, `ORF_end` | ORF coordinates on the contig, in nucleotides, from the gene caller (`N/A` without a GFF) |
+| `ORF_length-aa` | Protein length in amino acids, without the stop codon |
+| `hit_start`, `hit_end`, `hit_length-aa` | HMM alignment on the protein, in amino acids (inclusive) |
+
 ### GAGE / PathView
 
 After processing the HMM files, Cerberus calculates a KO (KEGG Orthology) counts table from KEGG/FOAM for processing through GAGE and PathView.

@@ -469,27 +469,12 @@ def report(outpath, config, dbHMM, fasta, amino, hmm_tsv, hmm_tsvs, hmmRollup, h
 		# the gene caller's GFF (or a user's X.gff next to X.faa), same name as the proteins
 		gff = [Path(amino[key]).with_suffix(".gff")] if amino.get(key) else []
 		gff = [x for x in gff if x.exists()]
-		if len(gff) == 1:
-			out_gff = Path(final_path, "gff", f"{key}.gff")
+		out_gff = Path(final_path, "gff", f"{key}.gff")
+		if len(gff) == 1 and fasta.get(key):
 			out_genbank = Path(final_path, "genbank", f"{key}_template.gbk")
 			jobStat[cerberus_report.write_datafiles.remote(gff[0], fasta[key], amino[key], summary_tsv, out_gff, out_genbank)] = key
-		else:
-			out_gff = Path(final_path, "gff", f"{key}.gff")
-			with out_gff.open('w') as writer:
-				with summary_tsv.open() as read_summary:
-					read_summary.readline()
-					print("##gff-version  3", file=writer)
-					for summ in read_summary:
-						summ = summ.split('\t')
-						data = [summ[0].split('_')[0], ".", ".", ".", ".", ".", ".", ".", ]
-						attributes = ';'.join([f"ID={summ[0]}", f"Name={summ[1]}", f"Alias={summ[2]}", f"Dbxref={summ[3]}", f"evalue={summ[4]}", f"product_start={summ[8]}", f"product_end={summ[9]}", f"product_length={summ[10]}"])
-						print(*data, attributes, sep='\t', file=writer)
-				try:
-					with open(fasta[key]) as read_fasta:
-						print("##FASTA", file=writer)
-						for line in read_fasta:
-							writer.write(line)
-				except: pass
+		else: # no gene coordinates: annotations only
+			cerberus_report.write_gff_summary(summary_tsv, fasta.get(key), out_gff)
 	while jobStat:
 		ready,queue = hydra.wait(jobStat)
 		key = jobStat.pop(ready[0])
