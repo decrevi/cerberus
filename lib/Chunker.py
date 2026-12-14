@@ -5,7 +5,6 @@ Takes into account headers begining with select delimeters (i.e. > or @)
 
 import os
 import argparse
-import glob
 from typing import List
 from pathlib import Path
 
@@ -17,7 +16,8 @@ def create_chunks(path, dest, chunksize="1000M", delim=None, lines=None) -> List
     os.makedirs(dest, exist_ok=True)
 
     i = 0
-    fout = open(os.path.join(dest, "%s.%05d%s" % (name, i, ext)), "w")
+    written = [os.path.join(dest, "%s.%05d%s" % (name, i, ext))]
+    fout = open(written[-1], "w")
     with open(path, "r") as inf:
         if delim is not None:
             for l in inf:
@@ -28,10 +28,8 @@ def create_chunks(path, dest, chunksize="1000M", delim=None, lines=None) -> List
                     if size >= chunksize:
                         fout.close()
                         i += 1
-                        fout = open(
-                            os.path.join(dest, "%s.%05d%s" % (name, i, ext)),
-                            "w",
-                        )
+                        written.append(os.path.join(dest, "%s.%05d%s" % (name, i, ext)))
+                        fout = open(written[-1], "w")
                         fout.write(l)
                     else:
                         fout.write(l)
@@ -46,10 +44,8 @@ def create_chunks(path, dest, chunksize="1000M", delim=None, lines=None) -> List
                     if size >= chunksize:
                         fout.close()
                         i += 1
-                        fout = open(
-                            os.path.join(dest, "%s.%05d%s" % (name, i, ext)),
-                            "w",
-                        )
+                        written.append(os.path.join(dest, "%s.%05d%s" % (name, i, ext)))
+                        fout = open(written[-1], "w")
                         fout.write(l)
                     else:
                         fout.write(l)
@@ -57,7 +53,8 @@ def create_chunks(path, dest, chunksize="1000M", delim=None, lines=None) -> List
                     fout.write(l)
         fout.close()
 
-    return glob.glob(os.path.join(dest, "*"))
+    # only the chunks written now (dest may hold chunks from an earlier run)
+    return written
 
 
 def human2bytes(s):
