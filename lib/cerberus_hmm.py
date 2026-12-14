@@ -7,12 +7,11 @@ Uses HMMER hmmsearch
 import os
 import re
 from pathlib import Path
-import pkg_resources as pkg
 import pyhmmer
 import hydraMPP
 
 
-PATHDB = pkg.resource_filename("cerberus_x", "DB")
+PATHDB = str(Path(__file__).parent / "DB")
 
 
 def loadHMMs(db_path, hmm_list:list):
@@ -85,24 +84,20 @@ def searchHMM(amino:Path, evalue:float, minscore:int, hmm:Path, outfile:Path, CP
     outfile.parent.mkdir(parents=True, exist_ok=True)
     tmpfile = outfile.with_suffix('.tmp')
 
-    # HMMER
-    #errfile=outfile.with_suffix('.err').open('w')
+    # HMMER (requires pyhmmer >= 0.12, where names are str)
     alphabet = pyhmmer.easel.Alphabet.amino()
     with open(tmpfile, 'wt') as hmm_writer, pyhmmer.plan7.HMMFile(hmm) as hmm_reader, pyhmmer.easel.SequenceFile(amino, digital=True, alphabet=alphabet) as seq_reader:
-        for hit in pyhmmer.hmmer.hmmsearch(hmm_reader, seq_reader, E=evalue, cpus=CPUs):
-            for h in hit:
-                for domain in h.domains.included:
+        # one TopHits per HMM query
+        for top_hits in pyhmmer.hmmer.hmmsearch(hmm_reader, seq_reader, E=evalue, cpus=CPUs):
+            query_name = top_hits.query.name
+            for hit in top_hits:
+                for domain in hit.domains.included:
                     if domain.score < minscore:
                         continue
                     align = domain.alignment
-                    try: #TODO: This block is temporarily here during a transition of pyhmmer update, where query_name is replaced with query.name
-                        query_name = hit.query_name
-                    except:
-                        query_name = hit.query.name
-                    print(h.name, query_name, f'{h.evalue:.1E}', f"{domain.score:.1f}", h.length,
+                    print(hit.name, query_name, f'{hit.evalue:.1E}', f"{domain.score:.1f}", hit.length,
                         align.target_from, align.target_to,
                         sep='\t', file=hmm_writer)
-    #errfile.close
     tmpfile.rename(outfile)
 
     return outfile
