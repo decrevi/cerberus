@@ -502,6 +502,6 @@ Cerberus: distributed highly parallelized HMM-based processing for robust functi
 
 The informatics point-of-contact for this project is [Dr. Richard Allen White III](https://github.com/raw-lab).  
 If you have any questions or feedback, please feel free to get in touch by email.  
-[Dr. Richard Allen White III](mailto:rwhit101@uncc.edu)<br /> 
-[Jose Luis Figueroa III](mailto:jlfiguer@uncc.edu) <br />
+[Dr. Jose Luis Figueroa III](mailto:jlfiguer@charlotte.edu) <br />
+[Dr. Richard Allen White III](mailto:rwhit101@charlotte.edu)<br /> 
 Or [open an issue](https://github.com/raw-lab/cerberus/issues).  
