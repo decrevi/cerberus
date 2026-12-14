@@ -1,7 +1,9 @@
 .vstudio
+.venv
 __pycache__
 *.egg-info
 build
 temp*
+tmp*
 cerberusDB
 pipeline
