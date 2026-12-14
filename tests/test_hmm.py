@@ -156,16 +156,12 @@ def test_filterHMM_drops_ids_missing_from_lookup(tmp_path, lookup_db):
     assert _filtered_rows(out) == []
 
 
-@known_bug("query is matched with an unanchored regex over the whole lookup "
-           "text, so 'COG000' matches 'COG0001' (substring)")
 def test_filterHMM_lookup_is_exact_match(tmp_path, lookup_db):
     hits = _hits(tmp_path, [("p1", "COG000", 1e-20, 80.0, 300, 10, 200)])
     out = filterHMM(hits, tmp_path / "filtered.tsv", lookup_db)
     assert _filtered_rows(out) == []
 
 
-@known_bug("query names are used as regex patterns; regex metacharacters in "
-           "custom HMM names cause valid hits to be dropped")
 def test_filterHMM_lookup_handles_regex_metachars(tmp_path):
     db = tmp_path / "db"
     db.mkdir()
@@ -181,3 +177,9 @@ def test_filterHMM_logs_malformed_lines(tmp_path, lookup_db):
     out = filterHMM(hits, tmp_path / "filtered.tsv", lookup_db)
     assert _filtered_rows(out) == []
     assert "Failed to read line" in out.with_suffix(".log").read_text()
+
+
+def test_load_lookup_ids(tmp_path):
+    tsv = tmp_path / "X.tsv"
+    tsv.write_text("L1\tID\tFunction\r\nA\tid1\tf\r\nB\tid2\t\r\n\n")
+    assert cerberus_hmm.load_lookup_ids(tsv) == {"id1", "id2"}

@@ -22,6 +22,12 @@ def test_changelog_top_entry_matches_pyproject():
     assert top == _pyproject_version()
 
 
+def test_conda_recipe_version_matches_pyproject():
+    recipe = (REPO / "src" / "meta.yaml").read_text()
+    version = re.search(r'set version = "([^"]+)"', recipe).group(1)
+    assert version == _pyproject_version()
+
+
 def test_no_pkg_resources():
     """pkg_resources was removed from setuptools; it must not be imported."""
     offenders = [

@@ -2,7 +2,6 @@ import pandas as pd
 import pytest
 
 from cerberus_x import cerberus_prostats
-from conftest import known_bug
 
 getStats = cerberus_prostats.getStats.func
 
@@ -48,16 +47,12 @@ def test_getStats_totals(stats_run):
     assert stats["Average Protein Length"] == 6
 
 
-@known_bug("proteins are counted as annotated only if found > 1, so a protein "
-           "with exactly one hit above min score is not counted")
 def test_getStats_counts_single_hit_proteins(stats_run):
     stats, _, _ = stats_run
     assert stats["Protein Count (>Min Score)"] == 1
     assert stats["% Proteins > Min Score"] == 50.0
 
 
-@known_bug("per-DB summary is named 'annotation_summary_COG..tsv' "
-           "(f'.{suffix}' where suffix already contains the dot)")
 def test_getStats_per_db_summary_filename(stats_run):
     _, summary, _ = stats_run
     assert (summary.parent / "annotation_summary_COG.tsv").exists()
