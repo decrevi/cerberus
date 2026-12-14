@@ -5,11 +5,6 @@
 3) Convert rollup file to table
 """
 
-def warn(*args, **kwargs):
-    pass
-import warnings
-warnings.warn = warn
-
 import re
 from pathlib import Path
 import pandas as pd

@@ -2,12 +2,7 @@
 """cerberus_visual.py: Module for creating the plotly figures
 """
 
-def warn(*args, **kwargs):
-    #print("args", str(args))
-    pass
-import warnings
-warnings.warn = warn
-
+import re
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -179,20 +174,19 @@ def graphBarcharts(rollup_files:dict, dfCounts):
     dbTrees = dict()
     for dbName,filepath in rollup_files.items():
         try:
-            df = pd.read_csv(filepath, sep='\t')
+            # keep empty cells as '' (not NaN, which is truthy)
+            df = pd.read_csv(filepath, sep='\t', dtype=str, keep_default_na=False)
+            level_cols = [(col, col[1:]) for col in df.columns if re.fullmatch(r"L\d+", col)]
             tree = [dict(), 0]
-            for _,row in df.iterrows():
-                cols = list()
-                for colName,colData in row.items():
-                    if colName.startswith('L'):
-                        level = colName[1]
-                        if colData:
-                            cols.append(f"lvl{level}: {colData}")
-                if row.Function:
-                    cols.append(f"{row.KO}: {row.Function}")
+            for values in df.itertuples(index=False, name=None):
+                row = dict(zip(df.columns, values))
+                cols = [f"lvl{level}: {row[col]}" for col,level in level_cols if row[col]]
+                if row['Function']:
+                    cols.append(f"{row['ID']}: {row['Function']}")
                     buildTree(tree, cols, dbName)
             dbTrees[dbName] = tree[0]
-        except: pass
+        except Exception as e:
+            print(f"WARNING: could not create bar charts for {dbName}: {e}")
 
     # Create Figures
     figs = dict()

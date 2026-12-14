@@ -2,11 +2,6 @@
 """cerberus_report.py: Module to create the final HTML reports and tsv files
 """
 
-def warn(*args, **kwargs):
-    pass
-import warnings
-warnings.warn = warn
-
 from collections import OrderedDict
 import os
 from pathlib import Path

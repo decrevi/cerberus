@@ -152,7 +152,6 @@ def test_prodigal_run_gff(prodigal_run):
 
 # ---------- known orchestration bugs ----------
 
-from conftest import known_bug  # noqa: E402
 
 
 def _random_proteins(path, n=5, seed=1):
@@ -238,8 +237,6 @@ def test_prodigal_final_fasta(prodigal_run):
     assert (fasta / "prodigal_RW1.ffn").stat().st_size > 0
 
 
-@known_bug("bar charts are never written: graphBarcharts reads a 'KO' column "
-           "the rollup tables don't have, and a bare except hides the error")
 def test_barcharts_written(protein_run):
     _, out = protein_run
     assert (out / "step_10-visualizeData" / "Protein_COG_pc_Top10" / "barchart_TestDB.html").exists()

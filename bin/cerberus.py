@@ -12,11 +12,6 @@ __date__        = "December 2026"
 __author__      = "Jose L. Figueroa III, Richard A. White III"
 __copyright__   = "Copyright 2022-2026"
 
-def warn(*args, **kwargs):
-    pass
-import warnings
-warnings.warn = warn
-
 import sys
 import os
 from pathlib import Path
