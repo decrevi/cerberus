@@ -36,6 +36,7 @@ DEBUG = False
 FILES_FASTQ = ['.fastq', '.fq']#, '.fastq.gz', '.fq.gz']
 FILES_FASTA = [".fasta", ".fa", ".fna", ".ffn"]
 FILES_AMINO = [".faa"]
+FILES_HMMER = [".tsv", ".domtblout", ".domtbl", ".tbl", ".txt"] # --hmmer-tsv in a directory
 
 # External file paths (package data installed alongside the cerberus_x modules)
 PATHLIB = Path(cerberus_setup.__file__).parent
@@ -119,7 +120,7 @@ Example:
     input.add_argument('--prodigalgv', nargs='+', default=[], help='Giant virus nucleotide sequence')
     input.add_argument('--phanotate', nargs='+', default=[], help='Phage sequence (EXPERIMENTAL)')
     input.add_argument('--protein', '--amino', nargs='+', default=[], help='Protein Amino Acid sequence')
-    input.add_argument('--hmmer-tsv', nargs='+', default=[], help='Annotations tsv file from HMMER (experimental)')
+    input.add_argument('--hmmer-tsv', nargs='+', default=[], help='HMMER results to annotate instead of searching: hmmsearch/hmmscan --domtblout files or Cerberus hit tables. A protein FASTA with the same name (X.faa next to X.tsv) is used for the reports if present (EXPERIMENTAL)')
     input.add_argument('--class', type=str, default='', help='path to a tsv file which has class information for the samples. If this file is included scripts will be included to run Pathview in R')
     # Raw-read identification
     readtype = input.add_mutually_exclusive_group(required=False)
@@ -398,20 +399,27 @@ Example:
                     args.phanotate.append(os.path.join(item, file))
         else:
             print(f'{item} is not a valid sequence')
-    # Load HMMER input
+    # Load HMMER input (results tables, the search is skipped)
     for item in args.hmmer_tsv:
         item = os.path.abspath(os.path.expanduser(item))
         if os.path.isfile(item):
             name, ext = os.path.splitext(os.path.basename(item))
-            if ext in ['.tsv']:
-                rollup['rollup_'+name] = item
+            # proteins with the same name next to the table (X.tsv + X.faa) are used for the reports
+            faa = os.path.splitext(item)[0] + '.faa'
+            rollup['HMMER_'+name] = dict(tsv=item, faa=faa if os.path.isfile(faa) else None)
+            if os.path.isfile(faa):
+                print(f"Using proteins '{faa}' for HMMER results '{item}'")
+        elif os.path.isdir(item):
+            for file in os.listdir(item):
+                if os.path.splitext(file)[1] in FILES_HMMER:
+                    args.hmmer_tsv.append(os.path.join(item, file))
         else:
-            print(f'{item} is not a valid sequence')
+            print(f'{item} is not a valid HMMER results file')
     
     print(f"Processing {len(fastq)} fastq sequences")
     print(f"Processing {len(fasta)} fasta sequences")
     print(f"Processing {len(amino)} protein sequences")
-    print(f"Processing {len(rollup)} rollup files")
+    print(f"Processing {len(rollup)} HMMER results files")
 
     if not any([fastq, fasta, amino, rollup]):
         parser.error("ERROR: No sequences loaded, please check the input files and try again.")

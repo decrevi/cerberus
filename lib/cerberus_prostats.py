@@ -95,12 +95,26 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
         # open outfile for hmm matches
         hmmFiles[dbname] = open(summary_out.with_name(f"annotation_summary_{dbname}{summary_out.suffix}"), 'w')
         print("target", "product", "best_hit", "evalue", "score", "EC", "gene", "ORF_start", "ORF_end", "ORF_length-aa", "product_start", "product_end", "product_length", sep='\t', file=hmmFiles[dbname])
-    gff = Path(faa).with_suffix(".gff")
-    if gff.exists():
+    gff = Path(faa).with_suffix(".gff") if faa else None
+    if gff and gff.exists():
         gff = [x.split() for x in open(gff).readlines() if not x.startswith("#")]
     else:
         gff = None
-    with open(summary_out, 'w') as writer, fasta_prefix.open('w') as faa_writer, open(faa) as faa_reader:
+
+    # Annotated protein FASTA (only when the protein sequences are available)
+    faa_reader = open(faa) if faa else None
+    faa_writer = fasta_prefix.open('w') if faa else None
+    def write_protein(target, description):
+        if not faa_reader:
+            return
+        faa_reader.seek(protein_index[target])
+        print(f">{target}", description, file=faa_writer)
+        for line in faa_reader:
+            if line.startswith('>'):
+                break
+            faa_writer.write(line)
+
+    with open(summary_out, 'w') as writer:
         print(*header, sep='\t', file=writer)
         for i,target in enumerate(proteins.keys()):
             if gff:
@@ -128,13 +142,7 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
                 annotate = [name, query, dbname, eval, score, EC, gene, orf_start, orf_end, orf_length_aa, start, end, end-start]
                 print(target, *annotate, sep='\t', file=writer)
 
-                # Write to FAA file
-                faa_reader.seek(protein_index[target])
-                print(f">{target}", name, file=faa_writer)
-                for line in faa_reader:
-                    if line.startswith('>'):
-                        break
-                    faa_writer.write(line)
+                write_protein(target, name)
                 annotate = list()
 
                 # Individual matches
@@ -166,14 +174,11 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
                 print(target, "Hypothetical", *empty, sep='\t', file=writer)
                 for dbname in dbhmms.keys():
                     print(target, "Hypothetical", *empty[1:], sep='\t', file=hmmFiles[dbname])
-                # Write to FAA file
-                faa_reader.seek(protein_index[target])
-                print(f">{target}", "Hypothetical", file=faa_writer)
-                for line in faa_reader:
-                    if line.startswith('>'):
-                        break
-                    faa_writer.write(line)
+                write_protein(target, "Hypothetical")
                 annotate = list()
+    for handle in (faa_reader, faa_writer):
+        if handle:
+            handle.close()
     del dfLookup
     for v in hmmFiles.values():
         v.close()

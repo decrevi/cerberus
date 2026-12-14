@@ -101,7 +101,7 @@ def split_grouped_hits(parts:list, groupIndex:dict, outfiles:dict):
 
 
 # Sample keys are '<gene caller>_<file name>'; the merged tables drop the prefix
-SAMPLE_PREFIXES = ("FragGeneScan_", "prodigalgv_", "prodigal_", "phanotate_", "Protein_")
+SAMPLE_PREFIXES = ("FragGeneScan_", "prodigalgv_", "prodigal_", "phanotate_", "Protein_", "HMMER_")
 
 def sample_names(keys) -> dict:
     '''Map sample keys to display names without the gene-caller prefix.
@@ -199,16 +199,19 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 		grouped_faa.parent.mkdir(parents=True, exist_ok=True)
 		grouped_faa.unlink(missing_ok=True)
 
-	# Step 9 Rollup Entry Point
+	# Step 8 HMMER results Entry Point (--hmmer-tsv): no search, convert the results and filter them
+	# rollup: {key: {'tsv': HMMER table, 'faa': matching protein FASTA or None}}
 	hmm_tsv = dict()
 	hmm_tsvs = dict()
 	if rollup:
-		set_add(step_curr, 8.5, "STEP 8: Filtering rollup file(s)")
+		set_add(step_curr, 8.5, "STEP 8: Loading HMMER results")
 		for key,value in rollup.items():
-			amino[key] = None
-			for hmm in dbHMM:
-				tsv_filtered = Path(outpath, STEP[8], key, "filtered.tsv")
-				pipeline[cerberus_hmm.filterHMM.remote(value, tsv_filtered, dbHMM[hmm], config['REPLACE'])] = f"{hmm}/{key}"
+			amino[key] = value.get('faa') # optional, for protein stats and the annotated FASTA
+			converted = Path(outpath, STEP[8], key, f"hmmer-{key}.tsv")
+			if not config['REPLACE'] and converted.exists():
+				pipeline[hydra.put("convertHMMER", str(converted))] = key
+			else:
+				pipeline[cerberus_hmm.convertHMMER.remote(value['tsv'], converted, config['EVALUE'], config['MINSCORE'])] = key
 
 	NStats = dict()
 	readStats = dict()
@@ -242,6 +245,16 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 		s,func,value,_,delay,hostname = hydra.get(ready[0])
 		logTime(outpath, hostname, func, key, delay)
 
+		if func == "convertHMMER":
+			if value is None:
+				print("ERROR: skipping HMMER results that could not be read:", key)
+				continue
+			# same layout as searched results: one hit table per database, then filter
+			for hmm in dbHMM:
+				if is_foam_twin(hmm, dbHMM):
+					continue # filtered with its KEGG twin, see schedule_filters()
+				shutil.copyfile(value, Path(outpath, STEP[8], key, f"{hmm}-{key}.tsv"))
+				schedule_filters(hmm, key)
 		if func == "checkQuality":
 			if value:
 				name = key
@@ -453,8 +466,9 @@ def report(outpath, config, dbHMM, fasta, amino, hmm_tsv, hmm_tsvs, hmmRollup, h
 	for key in hmm_tsvs.keys():
 		# Create GFFs #TODO: Incorporate this into getStats (or separate all summary into new module)
 		summary_tsv = Path(final_path, f"annotations-{key}", 'final_annotation_summary.tsv')
-		amino_path = Path(amino[key]).parent
-		gff = [x for x in amino_path.glob("*.gff")]
+		# the gene caller's GFF (or a user's X.gff next to X.faa), same name as the proteins
+		gff = [Path(amino[key]).with_suffix(".gff")] if amino.get(key) else []
+		gff = [x for x in gff if x.exists()]
 		if len(gff) == 1:
 			out_gff = Path(final_path, "gff", f"{key}.gff")
 			out_genbank = Path(final_path, "genbank", f"{key}_template.gbk")

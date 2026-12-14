@@ -348,7 +348,7 @@ To run a custom database, you need a HMM containing the protein family of intere
 | `--prodigalgv` | Giant virus nucleotide sequence | `--prodigalgv PRODIGALGV [PRODIGALGV ...]` | Sequence file | =>1 | `--prodigalgv FILE1 FILE2...` |
 | `--phanotate` | Phage sequence | `--phanotate PHANOTATE [PHANOTATE ...]` | Sequence file | =>1 | `--phanotate  FILE1 FILE2...` | 
 | `--protein` or `--amino` | Protein Amino Acid sequence | `--protein PROTEIN [PROTEIN ...]` or `--amino PROTEIN [PROTEIN ...]` | Sequence file | =>1 | `--protein FILE1 FILE2...` or `--amino FILE1 FILE2...` | 
-| `--hmmer-tsv` | Annotations tsv file from HMMER (experimental) | `--hmmer-tsv HMMER_TSV [HMMER_TSV ...]` | Sequence file | =>1 | `--hmmer-tsv FILE1 FILE2...` |
+| `--hmmer-tsv` | Annotate existing HMMER results instead of searching: `hmmsearch`/`hmmscan` `--domtblout` files or Cerberus hit tables. A protein FASTA with the same name (`X.faa` next to `X.tsv`) is used for the reports if present | `--hmmer-tsv HMMER_TSV [HMMER_TSV ...]` | HMMER table | =>1 | `--hmmer-tsv FILE1 FILE2...` |
 | `--class` | path to a tsv file which has class information for the samples. If this file is included, scripts will be included to run Pathview in R | `--class CLASS` | Path to TSV file | 1 | `--class TSV_FILE1 |
 | `--illumina` | Specifies that the given FASTQ files are from Illumina | `--illumina` | N/A | N/A | `cerberus.py --illumina` |
 | `--nanopore` | Specifies that the given FASTQ files are from Nanopore | `--nanopore` | N/A | N/A | `cerberus.py --nanopore` |  

@@ -102,6 +102,79 @@ def searchHMM(amino:Path, evalue:float, minscore:int, hmm:Path, outfile:Path, CP
     return outfile
 
 
+## Import HMMER results (--hmmer-tsv)
+def _parse_cerberus_row(line:str):
+    '''A row of Cerberus' own hit table: target, query, e-value, score, length, start, end'''
+    fields = line.rstrip('\r\n').split('\t')
+    if len(fields) < 7:
+        return None
+    try:
+        return fields[0], fields[1], float(fields[2]), float(fields[3]), int(fields[4]), int(fields[5]), int(fields[6])
+    except ValueError:
+        return None
+
+
+def _parse_domtblout_row(line:str, hmmscan:bool):
+    '''A row of HMMER --domtblout. hmmsearch: target=sequence, query=HMM; hmmscan: the reverse.'''
+    fields = line.split(maxsplit=22)
+    if len(fields) < 22:
+        return None
+    try:
+        seq, seq_len, hmm = fields[0], int(fields[2]), fields[3]
+        if hmmscan:
+            seq, seq_len, hmm = fields[3], int(fields[5]), fields[0]
+        # full sequence E-value, domain score, alignment coordinates on the sequence
+        return seq, hmm, float(fields[6]), float(fields[13]), seq_len, int(fields[17]), int(fields[18])
+    except ValueError:
+        return None
+
+
+@hydraMPP.remote
+def convertHMMER(hmmer_tsv:Path, outfile:Path, evalue:float, minscore:float):
+    '''Convert HMMER results to Cerberus' hit table (the format written by searchHMM),
+    keeping hits with E-value <= evalue and domain score >= minscore.
+    Accepts hmmsearch/hmmscan --domtblout output, or a Cerberus hit table.
+    Returns outfile, or None if the file format is not recognised.'''
+    hmmer_tsv, outfile = Path(hmmer_tsv), Path(outfile)
+    outfile.parent.mkdir(parents=True, exist_ok=True)
+
+    # The program name is in the trailing comments of HMMER tables (assume hmmsearch, as Cerberus runs)
+    hmmscan = False
+    with open(hmmer_tsv) as reader:
+        for line in reader:
+            match = re.match(r"#\s*Program:\s*(\S+)", line)
+            if match:
+                hmmscan = match.group(1) == "hmmscan"
+
+    tmpfile = outfile.with_suffix('.tmp')
+    parsed, unknown = 0, 0
+    with open(hmmer_tsv) as reader, tmpfile.open('w') as writer:
+        for line in reader:
+            if line.startswith('#') or not line.strip() or line.startswith("target\t"):
+                continue
+            row = _parse_cerberus_row(line) if '\t' in line else None
+            if row is None:
+                row = _parse_domtblout_row(line, hmmscan)
+            if row is None:
+                unknown += 1
+                continue
+            parsed += 1
+            target, query, e_value, score, length, start, end = row
+            if e_value > evalue or score < minscore:
+                continue
+            print(target, query, f'{e_value:.1E}', f"{score:.1f}", length, start, end, sep='\t', file=writer)
+
+    if unknown and not parsed:
+        tmpfile.unlink()
+        print(f"ERROR: '{hmmer_tsv}' is not a recognised HMMER table. Use hmmsearch/hmmscan --domtblout output "
+              "(--tblout has no alignment coordinates) or a Cerberus hit table.")
+        return None
+    if unknown:
+        print(f"WARNING: skipped {unknown} unrecognised lines in '{hmmer_tsv}'")
+    tmpfile.replace(outfile)
+    return outfile
+
+
 def load_lookup_ids(lookup_tsv:Path) -> set:
     '''Return the set of IDs in the 'ID' column of a lookup table.'''
     with open(lookup_tsv) as reader:

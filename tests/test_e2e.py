@@ -240,3 +240,37 @@ def test_prodigal_final_fasta(prodigal_run):
 def test_barcharts_written(protein_run):
     _, out = protein_run
     assert (out / "step_10-visualizeData" / "Protein_COG_pc_Top10" / "barchart_TestDB.html").exists()
+
+
+# ---------- --hmmer-tsv ----------
+
+def _domtblout(test_db, faa, out):
+    """hmmsearch --domtblout of TestDB against a protein file, written by pyhmmer."""
+    alphabet = pyhmmer.easel.Alphabet.amino()
+    with pyhmmer.plan7.HMMFile(test_db) as hmms, \
+         pyhmmer.easel.SequenceFile(faa, digital=True, alphabet=alphabet) as seqs:
+        targets = seqs.read_block()
+        with open(out, "wb") as fh:
+            for i, hits in enumerate(pyhmmer.hmmer.hmmsearch(hmms, targets, cpus=1)):
+                hits.write(fh, format="domains", header=(i == 0))
+    return out
+
+
+@pytest.mark.parametrize("with_proteins", [True, False])
+def test_hmmer_tsv(tmp_path, test_db, with_proteins):
+    tbl = _domtblout(test_db, COG_FAA, tmp_path / "cogs.domtblout")
+    if with_proteins:
+        (tmp_path / "cogs.faa").write_text(COG_FAA.read_text())
+    proc = run_cerberus(tmp_path, "--hmmer-tsv", tbl, "--dir-out", tmp_path / "out", test_db=test_db)
+    assert_ok(proc)
+
+    df = _summary(tmp_path / "out", "HMMER_cogs")
+    assert dict(zip(df.target, df.best_hit)) == {cog: cog for cog in COG_IDS}
+    counts = pd.read_csv(tmp_path / "out" / "final" / "counts" / "counts_TestDB.tsv", sep="\t")
+    assert list(counts.columns) == ["ID", "cogs"]
+    annotated_faa = tmp_path / "out" / "final" / "fasta" / "HMMER_cogs.faa"
+    if with_proteins:
+        assert annotated_faa.read_text().count(">") == len(COG_IDS)
+        assert df["ORF_length-aa"].astype(int).min() > 0
+    else:
+        assert not annotated_faa.exists()

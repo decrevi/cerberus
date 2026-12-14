@@ -187,3 +187,56 @@ def test_loadHMMs_all_uses_only_downloaded(tmp_path, capsys):
     loaded = cerberus_hmm.loadHMMs(tmp_path, ["all"])
     assert loaded == {"COG": tmp_path / "COG.hmm.gz"}
     assert "ERROR" not in capsys.readouterr().out
+
+
+# ---------- convertHMMER (--hmmer-tsv) ----------
+
+convertHMMER = cerberus_hmm.convertHMMER.func
+
+DOMTBL_HEADER = (
+    "#                                                                            --- full sequence --- -------------- this domain -------------   hmm coord   ali coord   env coord\n"
+    "# target name        accession   tlen query name           accession   qlen   E-value  score  bias   #  of  c-Evalue  i-Evalue  score  bias  from    to  from    to  from    to  acc description of target\n"
+)
+
+
+def _domtbl_row(target, tlen, query, qlen, evalue, score, ali_from, ali_to):
+    return (f"{target:<20} - {tlen:>5} {query:<20} - {qlen:>5} {evalue:>9} {score + 1:>6} 0.1   1   1 "
+            f"{evalue} {evalue} {score:>6} 0.1 1 {qlen} {ali_from} {ali_to} {ali_from} {ali_to} 0.99 some description\n")
+
+
+def _rows(path):
+    return [l.split("\t") for l in path.read_text().splitlines()]
+
+
+def test_convertHMMER_domtblout_hmmsearch(tmp_path):
+    src = tmp_path / "x.domtblout"
+    src.write_text(DOMTBL_HEADER + _domtbl_row("prot1", 300, "COG0001", 250, "1e-30", 99.5, 10, 240)
+                   + _domtbl_row("prot2", 200, "COG0002", 150, "1e-02", 20.0, 5, 120))
+    out = convertHMMER(src, tmp_path / "out.tsv", 1e-9, 25)
+    assert _rows(out) == [["prot1", "COG0001", "1.0E-30", "99.5", "300", "10", "240"]]  # prot2 fails both thresholds
+
+
+def test_convertHMMER_domtblout_hmmscan(tmp_path):
+    """hmmscan puts the HMM in the target column; the program is in the trailing comments."""
+    src = tmp_path / "x.domtblout"
+    src.write_text(DOMTBL_HEADER + _domtbl_row("COG0001", 250, "prot1", 300, "1e-30", 99.5, 10, 240)
+                   + "#\n# Program:         hmmscan\n# Version:         3.4\n")
+    out = convertHMMER(src, tmp_path / "out.tsv", 1e-9, 25)
+    assert _rows(out) == [["prot1", "COG0001", "1.0E-30", "99.5", "300", "10", "240"]]
+
+
+def test_convertHMMER_cerberus_table(tmp_path):
+    src = tmp_path / "x.tsv"
+    src.write_text("target\tquery\te-value\tscore\tlength\tstart\tend\n"
+                   "prot1\tCOG0001\t1.0E-30\t99.5\t300\t10\t240\n")
+    out = convertHMMER(src, tmp_path / "out.tsv", 1e-9, 25)
+    assert _rows(out) == [["prot1", "COG0001", "1.0E-30", "99.5", "300", "10", "240"]]
+
+
+def test_convertHMMER_rejects_tblout(tmp_path, capsys):
+    src = tmp_path / "x.tblout"
+    src.write_text("# target name accession query name accession E-value score bias\n"
+                   "prot1 - COG0001 - 1e-30 99.5 0.1 1e-30 99.0 0.1 1.0 1 0 0 1 1 1 1 desc\n")
+    assert convertHMMER(src, tmp_path / "out.tsv", 1e-9, 25) is None
+    assert "--domtblout" in capsys.readouterr().out
+    assert not (tmp_path / "out.tsv").exists()
