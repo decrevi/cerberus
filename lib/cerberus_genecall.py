@@ -14,6 +14,27 @@ import pyrodigal_gv
 import hydraMPP
 
 
+# Prodigal needs at least this many bases to train on a single genome
+MIN_TRAINING_LENGTH = 20000
+
+
+def read_fasta(path):
+    '''Yield (id, sequence) for each record in a FASTA file.
+    The id is the first word of the header; sequence lines are joined.
+    '''
+    seq_id, seq = None, []
+    with open(path, 'rt') as reader:
+        for line in reader:
+            if line.startswith('>'):
+                if seq_id is not None:
+                    yield seq_id, ''.join(seq)
+                seq_id, seq = line[1:].split()[0], []
+            else:
+                seq.append(line.strip())
+    if seq_id is not None:
+        yield seq_id, ''.join(seq)
+
+
 # Eukaryotic option
 @hydraMPP.remote
 def findORF_fgs(contig, config, subdir):
@@ -65,29 +86,26 @@ def findORF_prod(contig, config, subdir, meta=False, viral=False):
     if viral:
         orf_finder = pyrodigal_gv.ViralGeneFinder(meta=True, viral_only=True)
     elif not meta:
-        train = pyrodigal.GeneFinder(meta=False).train(open(contig).read())
-        orf_finder = pyrodigal.GeneFinder(training_info=train, meta=meta)
+        # Train on the nucleotide sequences only; pyrodigal joins multiple
+        # contigs with linkers, the same as Prodigal does.
+        sequences = [seq for _, seq in read_fasta(contig)]
+        if sum(map(len, sequences)) < MIN_TRAINING_LENGTH:
+            print(f"WARNING: '{contig}' is shorter than {MIN_TRAINING_LENGTH} bp, "
+                  "too short to train Prodigal. Using metagenomic mode instead.")
+            orf_finder = pyrodigal.GeneFinder(meta=True)
+        else:
+            train = pyrodigal.GeneFinder(meta=False).train(*sequences)
+            orf_finder = pyrodigal.GeneFinder(training_info=train, meta=False)
+        del sequences
     else:
         orf_finder = pyrodigal.GeneFinder(meta=True)
-    with open(contig, 'rt') as reader, open(faa, 'wt') as w_faa, open(fna, 'wt') as w_fna, open(gff, 'wt') as w_gff, open(gbk, 'wt') as w_gbk:
-        line = reader.readline()
-        while line:
-            if line.startswith(">"):
-                seq_id = line[1:].split()[0]
-                seq = list()
-                line = reader.readline()
-                while line:
-                    if line.startswith(">"):
-                        break
-                    seq += [line.strip()]
-                    line = reader.readline()
-                genes = orf_finder.find_genes("".join(seq))
-                genes.write_translations(w_faa, seq_id)
-                genes.write_genes(w_fna, seq_id)
-                genes.write_gff(w_gff, seq_id)
-                genes.write_genbank(w_gbk, seq_id)
-                continue
-            line = reader.readline()
+    with open(faa, 'wt') as w_faa, open(fna, 'wt') as w_fna, open(gff, 'wt') as w_gff, open(gbk, 'wt') as w_gbk:
+        for seq_id, seq in read_fasta(contig):
+            genes = orf_finder.find_genes(seq)
+            genes.write_translations(w_faa, seq_id)
+            genes.write_genes(w_fna, seq_id)
+            genes.write_gff(w_gff, seq_id)
+            genes.write_genbank(w_gbk, seq_id)
 
     done.touch()
     return faa
