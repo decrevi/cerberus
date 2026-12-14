@@ -29,11 +29,19 @@ def reformat(fastq:Path, subdir:Path, replace=False):
         headers = set()
         line = reader.readline()
         while line:
-            line = line.split(maxsplit=1)
-            if line[0] in headers:
-                line[0] += ":2"
-            headers.add(line[0])
-            writer.write(f">{line[0][1:]} {line[1]}")
+            fields = line[1:].split(maxsplit=1)
+            name = fields[0]
+            # make duplicate read names unique: name, name:2, name:3, ...
+            if name in headers:
+                n = 2
+                while f"{name}:{n}" in headers:
+                    n += 1
+                name = f"{name}:{n}"
+            headers.add(name)
+            if len(fields) > 1:
+                writer.write(f">{name} {fields[1]}")
+            else:
+                writer.write(f">{name}\n")
             writer.write(reader.readline())
             line = [reader.readline() for line in range(3)][-1]
 
@@ -52,8 +60,9 @@ def split_sequenceN(name, sequence):
     basename = name[0]
     info = ' '.join(name[1:])
     seqs = []
-    for i, seq in enumerate(sequences, 1):
-        header = f">{basename}_{i} {info}"
+    # N runs at the start or end leave empty pieces, skip them
+    for i, seq in enumerate([seq for seq in sequences if seq], 1):
+        header = f">{basename}_{i} {info}".rstrip()
         seqs.append(header)
         seqs += textwrap.wrap(seq, 80)
     

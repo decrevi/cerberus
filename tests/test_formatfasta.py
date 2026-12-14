@@ -1,7 +1,6 @@
 from pathlib import Path
 
 from cerberus_x import cerberus_formatFasta
-from conftest import known_bug
 
 reformat = cerberus_formatFasta.reformat.func
 removeN = cerberus_formatFasta.removeN.func
@@ -30,8 +29,6 @@ def test_reformat_renames_duplicate_header(tmp_path):
     assert headers == [">r1", ">r1:2"]
 
 
-@known_bug("headers without a description (e.g. '@read1') raise IndexError "
-           "on line[1]", raises=IndexError)
 def test_reformat_header_without_description(tmp_path):
     fq = tmp_path / "reads.fastq"
     fq.write_text("@r1\nACGT\n+\nIIII\n")
@@ -41,7 +38,6 @@ def test_reformat_header_without_description(tmp_path):
     assert out.read_text().startswith(">r1")
 
 
-@known_bug("de-duplication only appends ':2', so a third copy collides again")
 def test_reformat_three_duplicate_headers_are_unique(tmp_path):
     fq = tmp_path / "reads.fastq"
     fq.write_text("".join(f"@r1 x\nACGT\n+\nIIII\n" for _ in range(3)))
@@ -60,7 +56,6 @@ def test_split_sequenceN_splits_and_records_lengths():
     assert stats == [4]
 
 
-@known_bug("leading/trailing N runs create empty FASTA records")
 def test_split_sequenceN_no_empty_records():
     seqs, _ = split_sequenceN("ctg1", "NNACGTNN")
     # every header must be followed by at least one sequence line
