@@ -114,6 +114,41 @@ def test_searchHMM_resume_skips_existing(tmp_path, small_search):
     assert out.read_text() == "sentinel\n"
 
 
+def test_searchHMM_chunks_with_Z_match_unchunked(tmp_path, small_search):
+    """E-values depend on the number of sequences searched; with Z set to the sample's total,
+    searching it in chunks must give exactly the same hits as searching it whole."""
+    import random
+    from cerberus_x import Chunker
+    amino, hmm_path = small_search
+    seq = amino.read_text().split("\n")[1]
+    rng = random.Random(1)
+    # the real protein, plus mutated copies (weaker hits) between unrelated decoys
+    records = [f">target0\n{seq}\n"]
+    for i in range(1, 300):
+        if i % 50 == 0:
+            mutated = "".join(c if rng.random() > 0.3 else rng.choice("ACDEFGHIKLMNPQRSTVWY") for c in seq)
+            records.append(f">target{i}\n{mutated}\n")
+        else:
+            records.append(f">decoy{i}\n{''.join(rng.sample(seq, len(seq)))}\n")
+    sample = tmp_path / "sample.faa"
+    sample.write_text("".join(records))
+
+    def lines(text): # hit order follows the search, not the file
+        return sorted(text.splitlines())
+
+    whole = lines(searchHMM(sample, 1e-3, 0, hmm_path, tmp_path / "whole.tsv", CPUs=1).read_text())
+    chunks, n = Chunker.create_chunks(sample, tmp_path / "chunks", "20K", ">", count=True)
+    assert n == 300 and len(chunks) > 2
+
+    def chunked(Z):
+        return lines("".join(searchHMM(chunk, 1e-3, 0, hmm_path, tmp_path / f"{Z}-{i}.tsv", CPUs=1, Z=Z).read_text()
+                             for i, chunk in enumerate(chunks)))
+
+    assert len(whole) > 1
+    assert chunked(None) != whole  # without Z each chunk gets smaller E-values
+    assert chunked(n) == whole
+
+
 @pytest.fixture
 def hmm_cache():
     """Empty HMM_CACHE for the test, restored afterwards."""

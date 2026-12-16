@@ -5,12 +5,16 @@ Takes into account headers begining with select delimeters (i.e. > or @)
 
 import os
 import argparse
-from typing import List
 from pathlib import Path
 
 
-def create_chunks(path, dest, chunksize="1000M", delim=None, lines=None) -> List[Path]:
+def create_chunks(path, dest, chunksize="1000M", delim=None, lines=None, count=False):
+    """Split path into files of about chunksize in dest, keeping records (starting at a line
+    containing delim, or every `lines` lines) whole. Returns the list of chunk paths, or
+    (chunk paths, number of records) with count=True, counted while splitting.
+    """
     chunksize = human2bytes(chunksize)
+    records = 0
     filename = os.path.basename(path)
     name, ext = os.path.splitext(filename)
     os.makedirs(dest, exist_ok=True)
@@ -22,6 +26,7 @@ def create_chunks(path, dest, chunksize="1000M", delim=None, lines=None) -> List
         if delim is not None:
             for l in inf:
                 if delim in l:
+                    records += 1
                     # check filesize, potentially increase i
                     fout.flush()
                     size = os.fstat(fout.fileno()).st_size
@@ -38,6 +43,7 @@ def create_chunks(path, dest, chunksize="1000M", delim=None, lines=None) -> List
         else:
             for j, l in enumerate(inf):
                 if j % lines == 0:
+                    records += 1
                     # check filesize, potentially increase i
                     fout.flush()
                     size = os.fstat(fout.fileno()).st_size
@@ -54,6 +60,8 @@ def create_chunks(path, dest, chunksize="1000M", delim=None, lines=None) -> List
         fout.close()
 
     # only the chunks written now (dest may hold chunks from an earlier run)
+    if count:
+        return written, records
     return written
 
 

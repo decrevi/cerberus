@@ -26,10 +26,11 @@
 - Fixed crashes with recent setuptools (`pkg_resources`) and pyhmmer >= 0.12
 - Fixed `--cpus` below 4 crashing
 - Fixed `--chunker` and `--grouped`
+- Fixed `--chunker` giving different E-values and more hits than an unchunked run: each chunk's E-values were computed for that chunk's protein count instead of the sample's, which also changed what passed `--evalue`
 - Fixed database list download, version check and `--update`
 - Fixed HMMER filtering matching database IDs as substrings or regex patterns
 - Fixed HMMER results being emptied when the output path contained "KEGG"
-- Fixed top-5 hits being ranked by e-value text instead of score
+- Best hits and top-5 hits are now ranked the same way: lowest e-value first, with bit score as a tie-breaker (top-5 files were ranked by e-value text)
 - Fixed count tables: `lvlN: nan` entries, inflated Function counts and `ID Count`, and samples with the same file name overwriting each other
 - Fixed "Protein Count (>Min Score)" leaving out proteins with exactly one hit
 - Fixed annotation summaries: file names, shifted columns, `ORF_length-aa` and alignment lengths, and proteins matched by line order instead of ID

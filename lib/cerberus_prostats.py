@@ -119,7 +119,6 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
         reader.close()
 
     # Annotate proteins
-    #TODO: use evalue as well as score for best comparison
     # Load Lookup Tables, create header
     header = ["target", "product", "best_hit", "HMM", "evalue", "score", "EC", "gene", "ORF_start", "ORF_end", "ORF_length-aa", "hit_start", "hit_end", "hit_length-aa"]
     empty = ["" for x in header][2:]
@@ -166,8 +165,8 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
             empty[7] = orf_end
             empty[8] = orf_length_aa
             if target in hmmHits:
-                # sort by score
-                hmmHits[target].sort(key = lambda x: x[1], reverse=False)
+                # best hit first: lowest e-value, then highest score as a tie-breaker
+                hmmHits[target].sort(key = lambda x: (x[1], -x[2]))
                 # Best Match
                 query,eval,score,length_orf,start,end,dbname = hmmHits[target][0]
                 name,EC,gene = dfLookup[dbname].get(query, ("", "", ""))

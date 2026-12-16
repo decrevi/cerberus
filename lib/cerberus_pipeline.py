@@ -339,7 +339,8 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 			amino[key] = value
 			chunks = None
 			if config['CHUNKER'] > 0:
-				chunks = Chunker.create_chunks(value, Path(outpath, 'chunks', key), f"{config['CHUNKER']}M", '>')
+				# n_proteins: E-values of each chunk are computed for the whole sample (searchHMM's Z)
+				chunks,n_proteins = Chunker.create_chunks(value, Path(outpath, 'chunks', key), f"{config['CHUNKER']}M", '>', count=True)
 			for hmm,hmm_path in dbHMM.items():
 				if is_foam_twin(hmm, dbHMM):
 					continue # searched with its KEGG twin, see schedule_filters()
@@ -353,7 +354,7 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 					for chunk in chunks:
 						chunk_out = Path(outpath, STEP[8], key, "chunks", f"{hmm}-{Path(chunk).stem}.tsv")
 						pipeline[cerberus_hmm.searchHMM.options(num_cpus=hmmer_cpus).remote(
-							Path(chunk), config['EVALUE'], config['MINSCORE'], hmm_path, chunk_out, hmmer_cpus)] = ("chunk", hmm, key, len(chunks))
+							Path(chunk), config['EVALUE'], config['MINSCORE'], hmm_path, chunk_out, hmmer_cpus, Z=n_proteins)] = ("chunk", hmm, key, len(chunks))
 		if func.startswith('searchHMM'):
 			if value is None:
 				print("Error with hmmsearch")

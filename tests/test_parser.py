@@ -147,3 +147,27 @@ def test_parseHmmer_lookup_errors_logged_per_db(tmp_path, lookup_db):
     out = tmp_path / "parse"
     parseHmmer(tsv, {"MINSCORE": 0}, out, "COG", lookup_db)
     assert "COG9999" in (out / "lookup_COG.err").read_text()
+
+
+def test_top5_ranks_by_evalue_then_score(tmp_path):
+    tsv = tmp_path / "filtered.tsv"
+    # Q1 has the best score but the worst e-value; Q2/Q3 tie on e-value, score breaks it.
+    hits = [("p1", "Q1", "1.0E-05", 200.0), ("p1", "Q2", "1.0E-30", 50.0), ("p1", "Q3", "1.0E-30", 60.0)]
+    tsv.write_text("target\tquery\te-value\tscore\tlength\tstart\tend\thmmDB\n"
+                   + "".join(f"{t}\t{q}\t{e}\t{s}\t300\t1\t200\tCOG\n" for t, q, e, s in hits))
+
+    rows = pd.read_csv(top5(tsv, tmp_path / "top_5.tsv"), sep="\t")
+    assert rows.ID.tolist() == ["Q3", "Q2", "Q1"]
+
+
+def test_parseHmmer_top5_ranks_by_evalue_then_score(tmp_path, lookup_db):
+    tsv = tmp_path / "filtered.tsv"
+    # 'query' is the column parseHmmer groups by; the weakest e-value must drop out of the top 5.
+    hits = [("t0", "1.0E-03", 500.0)] + [(f"t{i}", "1.0E-20", float(i)) for i in range(1, 6)]
+    tsv.write_text("target\tquery\te-value\tscore\tlength\tstart\tend\n"
+                   + "".join(f"{t}\tCOG0001\t{e}\t{s}\t300\t1\t200\n" for t, e, s in hits))
+
+    parseHmmer(tsv, {"MINSCORE": 0}, tmp_path / "parse", "COG", lookup_db)
+
+    rows = pd.read_csv(tmp_path / "parse" / "top_5-COG.tsv", sep="\t")
+    assert rows["Target Name"].tolist() == ["t5", "t4", "t3", "t2", "t1"]

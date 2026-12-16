@@ -134,7 +134,7 @@ def search_threads(total_cpus:int, max_node_cpus:int, searches:int) -> int:
 
 ## HMMER Search
 @hydraMPP.remote
-def searchHMM(amino:Path, evalue:float, minscore:int, hmm:Path, outfile:Path, CPUs:int=4, replace=False):
+def searchHMM(amino:Path, evalue:float, minscore:int, hmm:Path, outfile:Path, CPUs:int=4, replace=False, Z:int=None):
     '''
     amino (Path): Path to the amino acid file
     evalue (float): the evalue cutoff for filtering
@@ -143,6 +143,9 @@ def searchHMM(amino:Path, evalue:float, minscore:int, hmm:Path, outfile:Path, CP
     outfile (Path): Path for the output file
     CPUS (int)=4: optional number of CPUs
     replace (Boolean)=False: Flag to replace files. If set to True will replace output files if they exist already
+    Z (int)=None: number of sequences E-values are computed for. HMMER defaults to the number of
+        sequences in amino, so a chunk of a sample needs the sample's total for its E-values
+        (and the evalue cutoff) to match an unchunked search. Bit scores don't depend on it.
     '''
 
     if not replace and outfile.exists():
@@ -162,7 +165,10 @@ def searchHMM(amino:Path, evalue:float, minscore:int, hmm:Path, outfile:Path, CP
     try:
         with open(tmpfile, 'wt') as hmm_writer:
             # one TopHits per HMM query
-            for top_hits in pyhmmer.hmmer.hmmsearch(hmms, targets, E=evalue, cpus=CPUs):
+            options = dict(E=evalue, cpus=CPUs)
+            if Z is not None:
+                options['Z'] = Z
+            for top_hits in pyhmmer.hmmer.hmmsearch(hmms, targets, **options):
                 query_name = top_hits.query.name
                 for hit in top_hits:
                     for domain in hit.domains.included:
@@ -305,7 +311,7 @@ def filterHMM(hmm_tsv:Path, outfile:Path, dbpath:Path, replace:bool=True):
                 continue
             
             # Count Proper Hits
-            # 1) Overlapping: Count best score
+            # 1) Overlapping: Count best hit (lowest e-value, then highest score as a tie-breaker)
             # 2) Unique: Count both
             if target not in BH_target:
                 BH_target[target] = [(query, e_value, score, length, start, end)]

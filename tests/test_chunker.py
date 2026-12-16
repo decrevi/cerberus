@@ -65,3 +65,18 @@ def test_create_chunks_ignores_stale_files(tmp_path):
     chunks = Chunker.create_chunks(src, dest, "1M", ">")
 
     assert all("00007" not in str(c) for c in chunks)
+
+
+def test_create_chunks_counts_records(tmp_path):
+    src = tmp_path / "in.faa"
+    _write_fasta(src, 200)
+    chunks, records = Chunker.create_chunks(src, tmp_path / "chunks", "4K", ">", count=True)
+    assert len(chunks) > 1
+    assert records == 200
+
+
+def test_create_chunks_counts_line_groups(tmp_path):
+    src = tmp_path / "in.fq"
+    src.write_text("".join(f"@r{i}\nACGT\n+\nIIII\n" for i in range(10)))
+    _, records = Chunker.create_chunks(src, tmp_path / "chunks", "1M", lines=4, count=True)
+    assert records == 10

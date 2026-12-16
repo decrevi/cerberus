@@ -117,3 +117,24 @@ def test_read_lookup_first_row_per_id(tmp_path):
     lookup = tmp_path / "DB.tsv"
     lookup.write_text("ID\tFunction\tEC\nK1\tfirst\t1.1.1.1\nK1\tsecond\t\nK2\tother\t\n")
     assert cerberus_prostats.read_lookup(lookup) == {"K1": ("first", "1.1.1.1", ""), "K2": ("other", "", "")}
+
+
+def test_getStats_best_hit_by_evalue_then_score(tmp_path, lookup_db):
+    faa = tmp_path / "proteins.faa"
+    faa.write_text(">p1\nMKKLLAAA\n>p2\nMSSS\n")
+    hits = tmp_path / "filtered-COG.tsv"
+    hits.write_text(
+        "target\tquery\te-value\tscore\tlength\tstart\tend\n"
+        "p1\tCOG0001\t1e-10\t300.0\t8\t1\t8\n"   # higher score, worse e-value
+        "p1\tCOG0002\t1e-30\t100.0\t8\t1\t8\n"
+        "p2\tCOG0001\t1e-20\t50.0\t4\t1\t4\n"    # equal e-values: score breaks the tie
+        "p2\tCOG0002\t1e-20\t80.0\t4\t1\t4\n")
+    summary = tmp_path / "final" / "final_annotation_summary.tsv"
+    summary.parent.mkdir()
+    getStats(faa, {"COG": hits}, {}, 0, {"COG": lookup_db}, summary, tmp_path / "final" / "a.faa")
+
+    df = pd.read_csv(summary, sep="\t", dtype=str).set_index("target")
+    assert df.loc["p1"].best_hit == "COG0002"
+    assert df.loc["p2"].best_hit == "COG0002"
+    per_db = pd.read_csv(summary.with_name("annotation_summary_COG.tsv"), sep="\t", dtype=str)
+    assert per_db[per_db.target == "p1"].best_hit.tolist() == ["COG0002", "COG0001"]

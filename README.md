@@ -148,7 +148,7 @@ cerberus.py --download
 - ***Rule 2*** is to avoid missing genes encoding proteins with dual domains that are not overlapping. It is imputed for non-overlapping dual domain module pORF threshold: if two HMM hits are non-overlapping from the same database, both are counted as long as they are within the default or user selected score (i.e., e-value/bit scores).
 - ***Rule 3*** is to ensure overlapping dual domains are not missed. This is the dual independent overlapping domain module for convergent binary domain pORFs. If two domains within a pORF are overlapping <10 amino acids (e.g, COG1 and COG4) then both domains are counted and reported due to the dual domain issue within a single pORF. If a function hits multiple pathways within an accession, both are counted, in pathway roll-up, as many proteins function in multiple pathways.
 - ***Rule 4*** is the equal match counter to avoid missing high quality matches within the same protein. This is an independent accession module for a single pORF: if both hits within the same database have equal values for both e-value and bit score but are different accessions from the same database (e.g., KO1 and KO3) then both are reported.
-- ***Rule 5*** is the ‘winner take all’ match rule for providing the best match. It is computed as the winner takes all module for overlapping pORFs: if two HMM hits are overlapping (>10 amino acids) from the same database the lowest resulting e-value and highest bit score wins.
+- ***Rule 5*** is the ‘winner take all’ match rule for providing the best match. It is computed as the winner takes all module for overlapping pORFs: if two HMM hits are overlapping (>10 amino acids) from the same database the hit with the lowest e-value wins; if the e-values are equal, the hit with the highest bit score wins.
 - ***Rule 6*** is to avoid partial or fractional hits being counted. This ensures that only whole discrete integer counting (e.g., 0, 1, 2 to n) are computed and that partial or fractional counting is excluded. 
 
 
@@ -380,7 +380,7 @@ To run a custom database, you need a HMM containing the protein family of intere
 |  `--skip-decon` | Skip decontamination step. [False] | `--skip-decon` | `cerberus.py` option | N/A | `cerberus.py --skip-decon` |
 | `--skip-pca` | Skip PCA. [False] | `--skip-pca` | `cerberus.py` option | N/A | `cerberus.py --skip-pca` | 
 | `--cpus` | Number of CPUs to use per task. System will try to detect available CPUs if not specified [Auto Detect] | `--cpus CPUS` | whole integer value | 1 | `cerberus.py --cpus 16` |
-| `--chunker` | Split files into smaller chunks, in Megabytes [Disabled by default] | `--chunker CHUNKER` | whole integer value | 1 | `cerberus.py --chunker 300` |
+| `--chunker` | Split files into smaller chunks, in Megabytes [Disabled by default]. Results are the same as without chunking: E-values are computed for the whole sample | `--chunker CHUNKER` | whole integer value | 1 | `cerberus.py --chunker 300` |
 | `--grouped` | Group multiple fasta files into a single file before processing. When used with `--chunker` (see above) can improve speed | `--grouped` | `cerberus.py` option | N/A | `cerberus.py --grouped` | 
 | `--low-ram` | Read the HMM databases from file for each search instead of loading them into RAM once. Slower, but uses less memory. By default the databases are loaded into RAM (about 2-4 times their `.hmm.gz` size; all of them together need about 11 GB), and any that do not fit in the available memory are read from file | `--low-ram` | `cerberus.py` option | N/A | `cerberus.py --low-ram` |
 | `--version` or `-v` | show the version number and exit | `--version` or `-v` | `cerberus.py` option | N/A | `cerberus.py --version` |
@@ -410,6 +410,8 @@ To run a custom database, you need a HMM containing the protein family of intere
 #### Annotation summary columns
 
 `final/annotations-<sample>/final_annotation_summary.tsv` has one row per protein with its best hit across all databases. `annotation_summary_<DB>.tsv` lists every hit in one database (best first, without the `HMM` column).
+
+The best hit is the one with the lowest e-value; bit score breaks ties between equal e-values. The same order is used for the top-5 hits files in `final/top-5`.
 
 | Column | Description |
 |:--|:--|

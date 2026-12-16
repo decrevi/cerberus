@@ -16,9 +16,9 @@ def top5(hmm_tsv:Path, outfile:Path):
     outfile = Path(outfile)
     outfile.parent.mkdir(parents=True, exist_ok=True)
 
-    # best hit first: highest score, then lowest e-value
+    # best hit first: lowest e-value, then highest score as a tie-breaker
     def rank(match):
-        return (-match[4], float(match[3]))
+        return (float(match[3]), -match[4])
 
     # Calculate Best Hits, keeping the top 5 per target
     BH_top5 = {}
@@ -69,6 +69,10 @@ def parseHmmer(hmm_tsv, config, subdir, dbname, dbpath):
     top5File = Path(path, f"top_5-{dbname}.tsv")
 
 
+    # best hit first: lowest e-value, then highest score as a tie-breaker
+    def rank(line):
+        return (float(line[2]), -line[3])
+
     # Calculate Best Hit
     BH_top5 = {}
     ID_counts = {}
@@ -91,14 +95,11 @@ def parseHmmer(hmm_tsv, config, subdir, dbname, dbpath):
                 continue
 
             # store top 5 per query
-            if query not in BH_top5:
-                BH_top5[query] = [line]
-            elif len(BH_top5[query]) < 5:
-                BH_top5[query].append(line)
-            else:
-                BH_top5[query].sort(key = lambda x: x[3], reverse=False)
-                if score > float(BH_top5[query][0][3]):
-                    BH_top5[query][0] = line
+            hits = BH_top5.setdefault(query, [])
+            hits.append(line)
+            if len(hits) > 5:
+                hits.sort(key=rank)
+                hits.pop()
 
             # Create dictionary with found IDs and counts
             #IDs = [ID for ID in line[1].split(",")]
@@ -112,8 +113,7 @@ def parseHmmer(hmm_tsv, config, subdir, dbname, dbpath):
     with top5File.open('w') as writer:
         print("Target Name", "ID", "EC value", "E-Value (sequence)", "Score (domain)", file=writer, sep='\t')
         for query in sorted(BH_top5.keys()):
-            BH_top5[query].sort(key = lambda x: x[3], reverse=True)
-            for line in BH_top5[query]:
+            for line in sorted(BH_top5[query], key=rank):
                 id = [i for i in line[1].split(',')]
                 ec = []
                 print(line[0], ','.join(id), ','.join(ec), line[2], line[3], file=writer, sep='\t')
