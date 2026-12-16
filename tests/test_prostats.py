@@ -111,3 +111,9 @@ def test_match_gff_by_position_without_ids():
     rows = [(None, ["c", ".", "CDS", "1", "9"]), (None, ["c", ".", "CDS", "20", "29"])]
     assert cerberus_prostats.match_gff(rows, ["a", "b"])["b"][3] == "20"
     assert cerberus_prostats.match_gff(rows, ["a"]) == {}  # counts differ: no guessing
+
+
+def test_read_lookup_first_row_per_id(tmp_path):
+    lookup = tmp_path / "DB.tsv"
+    lookup.write_text("ID\tFunction\tEC\nK1\tfirst\t1.1.1.1\nK1\tsecond\t\nK2\tother\t\n")
+    assert cerberus_prostats.read_lookup(lookup) == {"K1": ("first", "1.1.1.1", ""), "K2": ("other", "", "")}

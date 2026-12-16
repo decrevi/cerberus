@@ -44,6 +44,15 @@ def match_gff(gff_rows:list, proteins:list) -> dict:
     return dict()
 
 
+def read_lookup(path) -> dict:
+    '''Lookup table as {ID: (Function, EC, Gene)}, from the first row of each ID.
+    EC and Gene are "" when the table has no such column.'''
+    df = pd.read_csv(path, sep='\t').fillna('')
+    df = df.drop_duplicates('ID')
+    columns = [df[col] if col in df else [""]*len(df) for col in ("Function", "EC", "Gene")]
+    return dict(zip(df['ID'], zip(*columns)))
+
+
 @hydraMPP.remote
 def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, summary_out:Path, fasta_prefix:Path):
 
@@ -124,7 +133,7 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
         if dbname.startswith("KOFam"):
             dbLookup = re.search(r"KOFam_.*_([A-Z]+)", dbname).group(1)
             dbLookup = dbpath.with_name(f'{dbLookup}.tsv')
-        dfLookup[dbname] = pd.read_csv(dbLookup, sep='\t').fillna('')
+        dfLookup[dbname] = read_lookup(dbLookup)
         # open outfile for hmm matches
         hmmFiles[dbname] = open(summary_out.with_name(f"annotation_summary_{dbname}{summary_out.suffix}"), 'w')
         print("target", "product", "best_hit", "evalue", "score", "EC", "gene", "ORF_start", "ORF_end", "ORF_length-aa", "hit_start", "hit_end", "hit_length-aa", sep='\t', file=hmmFiles[dbname])
@@ -161,14 +170,7 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
                 hmmHits[target].sort(key = lambda x: x[1], reverse=False)
                 # Best Match
                 query,eval,score,length_orf,start,end,dbname = hmmHits[target][0]
-                name,EC,gene = ["", "", ""]
-                rows = pd.DataFrame(dfLookup[dbname][dfLookup[dbname].ID==query])
-                if not rows.empty:
-                    name = rows.iloc[0].Function
-                    try: EC = rows.iloc[0].EC
-                    except: pass
-                    try: gene = rows.iloc[0].Gene
-                    except: pass
+                name,EC,gene = dfLookup[dbname].get(query, ("", "", ""))
                 orf_length_aa = proteins[target]['length']
                 annotate = [name, query, dbname, eval, score, EC, gene, orf_start, orf_end, orf_length_aa, start, end, end-start+1]
                 print(target, *annotate, sep='\t', file=writer)
@@ -180,15 +182,10 @@ def getStats(faa:str, hmm_tsv:dict, dfCount:dict, minscore:int, dbhmms:dict, sum
                 annotations = dict() # TODO: this can probably be a set instead of dict
                 for match in hmmHits[target]:
                     query,eval,score,length_orf,start,end,dbname = match
-                    rows = pd.DataFrame(dfLookup[dbname][dfLookup[dbname].ID==query])
-                    name,EC, gene = ["", "", ""]
-                    if not rows.empty:
-                        name = rows.iloc[0].Function
-                        try: EC = rows.iloc[0].EC
-                        except: pass
-                        try: gene = rows.iloc[0].Gene
-                        except: pass
+                    if query in dfLookup[dbname]:
+                        name,EC,gene = dfLookup[dbname][query]
                     else:
+                        name,EC,gene = ("", "", "")
                         print("WARNING, query not in lookup:", target, dbname, query)
                     # add match to corresponding file
                     annotation = [name, query, eval, score, EC, gene, orf_start, orf_end, orf_length_aa, start, end, end-start+1]

@@ -12,7 +12,7 @@
 - `--hmm ALL` uses every downloaded database, including KOFam_all
 - `databases.tsv` synced with MetaCerberus (md5 checksums, updated VOG links, added NFixDB and MetHMMDB); Cerberus is now the source of the database list
 - Database downloads are verified by md5 checksum and only replace existing files once complete
-- Faster HMMER result filtering
+- Faster HMMER result filtering and annotation summaries
 - Packaging moved from `setup.py` to `pyproject.toml`; Bioconda recipe updated
   - Requires Python >= 3.9, pyhmmer >= 0.12, pyrodigal >= 3, pyrodigal-gv >= 0.3, hydrampp >= 0.1.0
 - Version defined once, in `cerberus_x.__version__`
