@@ -214,6 +214,15 @@ def test_grouped(tmp_path, test_db):
     assert set(_summary(tmp_path / "out", "Protein_rand")["product"]) == {"Hypothetical"}
 
 
+def test_grouped_with_gene_calling(tmp_path, test_db):
+    """FASTA samples pass through formatting before gene calling; each must be counted once."""
+    proc = run_cerberus(tmp_path, "--prodigal", RW1_FNA, "--protein", COG_FAA, "--grouped",
+                        "--dir-out", tmp_path / "out", test_db=test_db)
+    assert_ok(proc)
+    assert {f"RW1_g{i}" for i in range(1, 6)} <= set(_summary(tmp_path / "out", "prodigal_RW1").best_hit)
+    assert set(_summary(tmp_path / "out", "Protein_COG_pc_Top10").best_hit) == set(COG_IDS)
+
+
 def test_output_dir_containing_kegg(tmp_path, test_db):
     out = tmp_path / "results-KEGG"
     proc = run_cerberus(tmp_path, "--protein", COG_FAA, "--dir-out", out, test_db=test_db)

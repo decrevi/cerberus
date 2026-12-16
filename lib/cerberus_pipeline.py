@@ -304,7 +304,6 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 				pipeline[cerberus_genecall.findORF_prod.remote(fasta[key], config, Path(outpath, STEP[7], key), config['META'])] = key
 			elif key.startswith("phanotate_"):
 				pipeline[cerberus_genecall.findORF_phanotate.remote(fasta[key], config, Path(outpath, STEP[7], key), config['META'])] = key
-			groupORF += 1
 		if func == "getReadStats":
 			readStats[key] = value
 		if func.startswith("findORF_"):
