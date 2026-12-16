@@ -592,8 +592,8 @@ def report(outpath, config, dbHMM, fasta, amino, hmm_tsv, hmm_tsvs, hmmRollup, h
 			s,func,value,cpus,delay,hostname = hydra.get(ready[0])
 			figCharts[key] = value
 			logTime(outpath, hostname, func, key, delay)
+	figSunburstTree = {key: cerberus_visual.graphSunburstTree(trees) for key,trees in figCharts.items()}
 
-
-	cerberus_report.createReport(figSunburst, figCharts, Path(outpath, STEP[10]))
+	cerberus_report.createReport(figSunburst, figCharts, Path(outpath, STEP[10]), figSunburstTree)
 
 	return

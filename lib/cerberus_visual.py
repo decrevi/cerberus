@@ -9,6 +9,7 @@ import pandas as pd
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 import plotly.express as px
+import plotly.graph_objects as go
 import hydraMPP
 
 # global vars
@@ -181,6 +182,39 @@ def build_bar_tree(rollup_tsv, name:str) -> dict:
             node["k"] = [finish(child) for child in children]
         return node
     return finish(root)
+
+
+def graphSunburstTree(trees:dict, maxdepth:int=3) -> dict:
+    """Sunburst figures from bar chart trees ({database: tree}, see build_bar_tree()).
+
+    Unlike graphSunburst(), which shows the top SUN_LIMIT names of each level side by
+    side, this keeps the hierarchy: every node is a slice inside its parent, sized by
+    its count (a node's count is the sum of its children's). maxdepth rings are shown
+    at a time; clicking a slice zooms into it.
+    """
+    figs = dict()
+    for dbName,tree in trees.items():
+        if not tree.get("c"):
+            continue
+        ids, labels, parents, values = [], [], [], []
+        def add(node, parent):
+            ids.append(f"n{len(ids)}") # names repeat in different branches, so ids are numbered
+            labels.append(node["n"])
+            parents.append(parent)
+            values.append(node["c"])
+            this = ids[-1]
+            for child in node.get("k", []):
+                add(child, this)
+        add(tree, "")
+        fig = go.Figure(go.Sunburst(
+            ids=ids, labels=labels, parents=parents, values=values,
+            branchvalues="total", maxdepth=maxdepth, sort=False,
+            insidetextorientation="radial",
+            hovertemplate="<b>%{label}</b><br>Count: %{value}<br>%{percentParent:.1%} of %{parent}<br>%{percentRoot:.1%} of all<extra></extra>",
+        ))
+        fig.update_layout(margin=dict(t=10, l=10, r=10, b=10), height=800)
+        figs[dbName] = fig
+    return figs
 
 
 @hydraMPP.remote

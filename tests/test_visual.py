@@ -63,3 +63,34 @@ def test_barchart_page(tmp_path):
     data = re.search(r'<script id="bar-data" type="application/json">(.*?)</script>', html, re.S).group(1)
     assert json.loads(data) == tree  # '</script>' in a name can't end the data block early
     assert "for 'sample'" in html
+
+
+def test_sunburst_tree_keeps_hierarchy(tmp_path):
+    tree = cerberus_visual.build_bar_tree(_rollup(tmp_path, [
+        ("Metabolism", "Shared", "geneA", "K1", "func 1", "", 3),
+        ("Metabolism", "Other", "geneB", "K2", "func 2", "", 1),
+        ("Signaling", "Shared", "geneC", "K3", "func 3", "", 2),
+    ]), "DB")
+    figs = cerberus_visual.graphSunburstTree({"DB": tree, "empty": {"n": "empty", "c": 0}})
+    assert list(figs) == ["DB"]
+    sun = figs["DB"].data[0]
+    nodes = {i: (label, parent, value) for i, label, parent, value in zip(sun.ids, sun.labels, sun.parents, sun.values)}
+    assert len(set(sun.ids)) == len(sun.ids) == 12  # root, 2 L1, 3 L2 ("Shared" twice), 3 L3, 3 leaves
+    # each "Shared" sits under its own L1 with its own count
+    shared = sorted((nodes[parent][0], value) for label, parent, value in nodes.values() if label == "Shared")
+    assert shared == [("Metabolism", 3), ("Signaling", 2)]
+    # branchvalues="total": a parent's value is the sum of its children's
+    for i, (_, _, value) in nodes.items():
+        children = [v for _, p, v in nodes.values() if p == i]
+        if children:
+            assert sum(children) == value
+    assert sun.branchvalues == "total"
+
+
+def test_sunburst_tree_page(tmp_path):
+    tree = cerberus_visual.build_bar_tree(_rollup(tmp_path, [("A", "B", "C", "K1", "f", "", 1)]), "DB")
+    (tmp_path / "sample").mkdir()
+    cerberus_report.createReport({}, {}, tmp_path, {"sample": cerberus_visual.graphSunburstTree({"DB": tree})})
+    html = (tmp_path / "sample" / "sunburst-tree_DB.html").read_text()
+    assert cerberus_report.PLOTLY_SCRIPT in html
+    assert html.count("plotly-graph-div") == 1

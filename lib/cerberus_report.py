@@ -49,7 +49,7 @@ ICON = base64.b64encode((Path(__file__).parent / "cerberus_logo.jpg").read_bytes
 
 
 ######### Create Report ##########
-def createReport(figSunburst, figCharts, subdir):
+def createReport(figSunburst, figCharts, subdir, figSunburstTree=None):
     path = Path(subdir)
     os.makedirs(path, exist_ok=True)
 
@@ -64,6 +64,16 @@ def createReport(figSunburst, figCharts, subdir):
                 htmlOut.write(f"<H1>Sunburst summary of {name} Levels</H1>\n")
                 htmlFig = fig.to_html(full_html=False, include_plotlyjs=False)
                 htmlOut.write(htmlFig + '\n')
+                htmlOut.write("\n</body>\n</html>\n")
+
+    # Sunburst built from the bar chart tree (full hierarchy), next to the one above for comparison
+    for sample,figures in (figSunburstTree or {}).items():
+        outpath = os.path.join(path, sample)
+        for name,fig in figures.items():
+            with open(f"{outpath}/sunburst-tree_{name}.html", 'w') as htmlOut:
+                htmlOut.write("\n".join(htmlHeader))
+                htmlOut.write(f"<H1>Sunburst of {name} hierarchy</H1>\n<p>Click a slice to zoom in, the center to go back.</p>\n")
+                htmlOut.write(fig.to_html(full_html=False, include_plotlyjs=False) + '\n')
                 htmlOut.write("\n</body>\n</html>\n")
 
     # Bar Charts (one drill-down page per database)

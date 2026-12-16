@@ -128,6 +128,8 @@ def test_protein_run_html_report(protein_run):
     report = out / "step_10-visualizeData"
     assert (report / "combined" / "stats.html").exists()
     assert (report / "Protein_COG_pc_Top10" / "sunburst_TestDB.html").exists()
+    tree = (report / "Protein_COG_pc_Top10" / "sunburst-tree_TestDB.html").read_text()
+    assert all(cog in tree for cog in COG_IDS)
 
 
 # ---------- --prodigal ----------
