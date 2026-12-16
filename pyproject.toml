@@ -28,7 +28,7 @@ classifiers = [
 dependencies = [
     "pandas",
     "pyhmmer>=0.12",       # 0.12 changed names from bytes to str
-    "hydrampp",
+    "hydrampp>=0.1.0",
     "pyrodigal>=3",        # GeneFinder API, multi-sequence train()
     "pyrodigal-gv>=0.3",   # ViralGeneFinder (pyrodigal 3 based)
     "configargparse",

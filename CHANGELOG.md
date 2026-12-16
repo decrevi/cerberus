@@ -9,7 +9,7 @@
   - Cerberus is now the source of the database list (downloaded from raw-lab/cerberus)
 - Added pytest test suite (`tests/`), including end-to-end runs through HydraMPP (`pytest -m e2e`)
 - Packaging moved from `setup.py` to `pyproject.toml`
-  - Requires pyhmmer >= 0.12, pyrodigal >= 3, pyrodigal-gv >= 0.3
+  - Requires pyhmmer >= 0.12, pyrodigal >= 3, pyrodigal-gv >= 0.3, hydrampp >= 0.1.0
   - Requires Python >= 3.9; setuptools is no longer a runtime dependency
 - Simplified `searchHMM` for the pyhmmer 0.12 API
 - Faster HMMER result filtering: database IDs are looked up in a set instead of regex-searching the whole lookup table for every hit
