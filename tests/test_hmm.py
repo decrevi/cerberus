@@ -114,6 +114,55 @@ def test_searchHMM_resume_skips_existing(tmp_path, small_search):
     assert out.read_text() == "sentinel\n"
 
 
+@pytest.fixture
+def hmm_cache():
+    """Empty HMM_CACHE for the test, restored afterwards."""
+    saved = dict(cerberus_hmm.HMM_CACHE)
+    cerberus_hmm.HMM_CACHE.clear()
+    yield cerberus_hmm.HMM_CACHE
+    cerberus_hmm.HMM_CACHE.clear()
+    cerberus_hmm.HMM_CACHE.update(saved)
+
+
+def test_preload_hmms_then_search_uses_ram(tmp_path, small_search, hmm_cache):
+    amino, hmm_path = small_search
+    streamed = tmp_path / "streamed.tsv"
+    searchHMM(amino, 1e-9, 25, hmm_path, streamed, CPUs=1)
+
+    loaded = cerberus_hmm.preload_hmms([hmm_path, hmm_path], threads=2)
+    assert list(loaded) == [str(hmm_path)] and [h.name for h in loaded[str(hmm_path)]] == ["TESTFAM"]
+    hmm_path.write_bytes(b"") # the search must not read the file any more
+    cached = tmp_path / "cached.tsv"
+    searchHMM(amino, 1e-9, 25, hmm_path, cached, CPUs=1)
+    assert cached.read_text() == streamed.read_text() != ""
+
+
+def test_preload_hmms_smallest_first_within_memory(tmp_path, small_search, hmm_cache, capsys):
+    _, hmm_path = small_search
+    big = tmp_path / "big.hmm"
+    big.write_bytes(hmm_path.read_bytes() * 3)
+    size = hmm_path.stat().st_size * cerberus_hmm.RAM_PER_GZ_BYTE
+    available = (size * 2) / cerberus_hmm.RAM_FRACTION # room for the small one, not the big one
+    loaded = cerberus_hmm.preload_hmms([big, hmm_path], available=available)
+    assert list(loaded) == [str(hmm_path)] and str(big) not in hmm_cache
+    assert "big.hmm" in capsys.readouterr().out
+    assert cerberus_hmm.preload_hmms([big], available=0) == {}
+
+
+@pytest.mark.parametrize("total,max_node,searches,expected", [
+    (12, 12, 1, 12),   # one search uses every CPU (was capped at 4)
+    (12, 12, 3, 4),
+    (12, 12, 10, 4),   # at least 4, so the largest searches don't run alone on 1 thread
+    (24, 24, 5, 5),    # rounded up
+    (12, 12, 50, 4),
+    (2, 2, 1, 2),      # fewer than 4 CPUs
+    (40, 8, 1, 8),     # no more than the largest node has
+    (12, 12, 0, 12),
+])
+def test_search_threads(total, max_node, searches, expected):
+    assert cerberus_hmm.search_threads(total, max_node, searches) == expected
+
+
 # ---------- filterHMM ----------
 
 def _hits(tmp_path, rows):

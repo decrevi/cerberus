@@ -156,6 +156,7 @@ Example:
     optional.add_argument('--cpus', type=int, help="Number of CPUs to use per task. System will try to detect available CPUs if not specified [Auto Detect]")
     optional.add_argument('--chunker', type=int, default=0, help="Split files into smaller chunks, in Megabytes [Disabled by default]")
     optional.add_argument('--grouped', action="store_true", help="Group multiple fasta files into a single file before processing. When used with chunker can improve speed")
+    optional.add_argument('--low-ram', action="store_true", help="Read the HMM databases from file for each search instead of loading them into RAM once (slower, uses less memory) [False]")
     optional.add_argument('--version', '-v', action='version',
                         version=f'Cerberus: \n version: {__version__} {__date__}',
                         help='show the version number and exit')
@@ -275,6 +276,11 @@ Example:
         except:
             print(f"ERROR executing 'which {value}'")
 
+
+    # Load the databases into RAM before HydraMPP starts, so its worker processes share them
+    if not args.low_ram and any([args.prodigal, args.fraggenescan, args.prodigalgv, args.phanotate, args.protein]):
+        print("Loading databases into RAM (use --low-ram to read them from file for each search instead)")
+        cerberus_hmm.preload_hmms(dbHMM.values(), threads=args.cpus or os.cpu_count() or 1)
 
     # Initialize HydraMPP for Distributed MPP
     print("Initializing HydraMPP")

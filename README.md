@@ -382,6 +382,7 @@ To run a custom database, you need a HMM containing the protein family of intere
 | `--cpus` | Number of CPUs to use per task. System will try to detect available CPUs if not specified [Auto Detect] | `--cpus CPUS` | whole integer value | 1 | `cerberus.py --cpus 16` |
 | `--chunker` | Split files into smaller chunks, in Megabytes [Disabled by default] | `--chunker CHUNKER` | whole integer value | 1 | `cerberus.py --chunker 300` |
 | `--grouped` | Group multiple fasta files into a single file before processing. When used with `--chunker` (see above) can improve speed | `--grouped` | `cerberus.py` option | N/A | `cerberus.py --grouped` | 
+| `--low-ram` | Read the HMM databases from file for each search instead of loading them into RAM once. Slower, but uses less memory. By default the databases are loaded into RAM (about 2-4 times their `.hmm.gz` size; all of them together need about 11 GB), and any that do not fit in the available memory are read from file | `--low-ram` | `cerberus.py` option | N/A | `cerberus.py --low-ram` |
 | `--version` or `-v` | show the version number and exit | `--version` or `-v` | `cerberus.py` option | N/A | `cerberus.py --version` |
 | `-h` or `--help` | show this help message and exit | `-h` or `--help` | `cerberus.py` option | N/A | `cerberus.py -h` |
 | `--adapters` | FASTA File containing adapter sequences for trimming | `--adapters ADAPTERS` | FASTA file | 1 | `cerberus.py --adapters /path/to/FASTA/file` |   

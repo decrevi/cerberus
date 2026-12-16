@@ -120,6 +120,7 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 	step_curr = set()
 
 	dbHMM = config['HMM']
+	n_searched_samples = len(fastq) + len(fasta) + len(amino) # before --hmmer-tsv samples are added to amino
 
 	outpath = Path(outpath)
 	outpath.mkdir(parents=True, exist_ok=True)
@@ -221,8 +222,11 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 	hmmRollup = {}
 	hmmCounts = {}
 
-	#TODO: Optimize this for PyHMMER, taking into account available CPUs/requested jobs
-	hmmer_cpus = min(4, config['CPUS'])
+	# CPUs per hmmsearch job, spread over every search (samples x databases) on all nodes
+	searched_dbs = [hmm for hmm in dbHMM if not is_foam_twin(hmm, dbHMM)]
+	n_samples = 1 if config['GROUPED'] else n_searched_samples
+	node_cpus = [node['num_cpus'] for node in hydra.nodes()]
+	hmmer_cpus = cerberus_hmm.search_threads(sum(node_cpus), max(node_cpus), n_samples * len(searched_dbs))
 
 	def schedule_filters(hmm, key):
 		'''Queue filterHMM for one sample's hmmsearch results, and for the

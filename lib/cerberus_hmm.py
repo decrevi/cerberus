@@ -6,7 +6,10 @@ Uses HMMER hmmsearch
 
 import os
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import psutil
 import pyhmmer
 import hydraMPP
 
@@ -68,6 +71,67 @@ def loadHMMs(db_path, hmm_list:list):
     return dbHMM
 
 
+## Databases held in RAM
+# preload_hmms() is called before HydraMPP starts, so the worker processes it forks share
+# these HMMs instead of each one decompressing and parsing the database again. Any search
+# without a preloaded copy (--low-ram, not enough memory, a worker started with "spawn")
+# reads the HMMs from the file instead.
+HMM_CACHE = dict() # str(path) -> list of pyhmmer HMMs
+
+# Parsed HMMs take 2-4x the size of the .hmm.gz in RAM (measured: COG 2.1x, VOG 3.9x)
+RAM_PER_GZ_BYTE = 4
+RAM_FRACTION = 0.8 # of the available memory, at most, for preloaded databases
+
+
+def preload_hmms(hmm_paths, threads:int=1, available:int=None) -> dict:
+    """Load HMM databases into HMM_CACHE, smallest first, while their estimated size fits in
+    RAM_FRACTION of the available memory; the rest are left to be read from file.
+    Several databases are parsed at once with `threads` threads.
+    Returns {path: list of HMMs} of the databases loaded."""
+    paths = sorted({str(path) for path in hmm_paths if str(path) not in HMM_CACHE}, key=lambda path: os.path.getsize(path))
+    if available is None:
+        available = psutil.virtual_memory().available
+    budget = available * RAM_FRACTION
+    to_load = []
+    for path in paths:
+        estimate = os.path.getsize(path) * RAM_PER_GZ_BYTE
+        if estimate > budget:
+            break
+        budget -= estimate
+        to_load.append(path)
+    skipped = paths[len(to_load):]
+    if skipped:
+        print(f"WARNING: not enough free memory to load every database into RAM, these will be read from file for each search instead:",
+              ', '.join(Path(path).name for path in skipped))
+    if not to_load:
+        return dict()
+
+    def load(path):
+        with pyhmmer.plan7.HMMFile(path) as reader:
+            return path, list(reader)
+    start = time.time()
+    with ThreadPoolExecutor(max(1, min(threads, len(to_load)))) as pool:
+        loaded = dict(pool.map(load, to_load))
+    HMM_CACHE.update(loaded)
+    print(f"Loaded {len(loaded)} database{'s' if len(loaded) > 1 else ''} into RAM ({sum(map(len, loaded.values()))} HMMs) in {time.time()-start:.0f} seconds")
+    return loaded
+
+
+MIN_SEARCH_THREADS = 4
+def search_threads(total_cpus:int, max_node_cpus:int, searches:int) -> int:
+    """CPUs for each hmmsearch job: spread all CPUs over the searches, at least 4 per job.
+
+    Benchmarks (pyhmmer 0.12, 6-core/12-thread laptop): how the CPUs are split between equal
+    jobs barely matters (12 jobs x 1 thread to 1 x 12 within 10%), so with few searches the
+    CPUs are spread out to not leave any idle. But searches differ a lot in size (sample size
+    x database size), and one-thread jobs leave the largest ones running alone at the end:
+    5 genomes x 4 databases took 1242 s with 1 thread per job and 821 s with 4. A job can't
+    use more CPUs than one node has.
+    """
+    spread = -(-total_cpus // max(1, searches))
+    return max(1, min(max_node_cpus, max(MIN_SEARCH_THREADS, spread)))
+
+
 ## HMMER Search
 @hydraMPP.remote
 def searchHMM(amino:Path, evalue:float, minscore:int, hmm:Path, outfile:Path, CPUs:int=4, replace=False):
@@ -89,18 +153,28 @@ def searchHMM(amino:Path, evalue:float, minscore:int, hmm:Path, outfile:Path, CP
 
     # HMMER (requires pyhmmer >= 0.12, where names are str)
     alphabet = pyhmmer.easel.Alphabet.amino()
-    with open(tmpfile, 'wt') as hmm_writer, pyhmmer.plan7.HMMFile(hmm) as hmm_reader, pyhmmer.easel.SequenceFile(amino, digital=True, alphabet=alphabet) as seq_reader:
-        # one TopHits per HMM query
-        for top_hits in pyhmmer.hmmer.hmmsearch(hmm_reader, seq_reader, E=evalue, cpus=CPUs):
-            query_name = top_hits.query.name
-            for hit in top_hits:
-                for domain in hit.domains.included:
-                    if domain.score < minscore:
-                        continue
-                    align = domain.alignment
-                    print(hit.name, query_name, f'{hit.evalue:.1E}', f"{domain.score:.1f}", hit.length,
-                        align.target_from, align.target_to,
-                        sep='\t', file=hmm_writer)
+    with pyhmmer.easel.SequenceFile(amino, digital=True, alphabet=alphabet) as seq_reader:
+        targets = seq_reader.read_block()
+    hmms = HMM_CACHE.get(str(hmm))
+    hmm_reader = None
+    if hmms is None: # not preloaded, read the HMMs from the file during the search
+        hmms = hmm_reader = pyhmmer.plan7.HMMFile(hmm)
+    try:
+        with open(tmpfile, 'wt') as hmm_writer:
+            # one TopHits per HMM query
+            for top_hits in pyhmmer.hmmer.hmmsearch(hmms, targets, E=evalue, cpus=CPUs):
+                query_name = top_hits.query.name
+                for hit in top_hits:
+                    for domain in hit.domains.included:
+                        if domain.score < minscore:
+                            continue
+                        align = domain.alignment
+                        print(hit.name, query_name, f'{hit.evalue:.1E}', f"{domain.score:.1f}", hit.length,
+                            align.target_from, align.target_to,
+                            sep='\t', file=hmm_writer)
+    finally:
+        if hmm_reader is not None:
+            hmm_reader.close()
     tmpfile.rename(outfile)
 
     return outfile
