@@ -25,10 +25,10 @@ def checkSingleRead(singleRead, fastq_path, outpath):
     if not fastq_path:
         return None
 
-    command = f"{fastq_path} -o {outpath} {singleRead}"
+    command = [fastq_path, "-o", str(outpath), str(singleRead)]
     try:
-        with open(f"{outpath}/stdout.txt", 'w') as fout, open(f"{outpath}/stderr.txt", 'w') as ferr:
-            subprocess.run(command, shell=True, check=True, stdout=fout, stderr=ferr)
+        with open(os.path.join(outpath, "stdout.txt"), 'w') as fout, open(os.path.join(outpath, "stderr.txt"), 'w') as ferr:
+            subprocess.run(command, check=True, stdout=fout, stderr=ferr)
         return os.path.join(outpath, os.path.splitext(os.path.basename(singleRead))[0]+'_fastqc.html')
     except Exception as e:
         print(e)
@@ -44,10 +44,10 @@ def checkPairedRead(pairedRead, fastq_path, outpath):
     if not fastq_path:
         return None
 
-    command = f"{fastq_path} -o {outpath} {pairedRead[0]} {pairedRead[1]}"
+    command = [fastq_path, "-o", str(outpath), str(pairedRead[0]), str(pairedRead[1])]
     try:
-        with open(f"{outpath}/stdout.txt", 'w') as fout, open(f"{outpath}/stderr.txt", 'w') as ferr:
-            subprocess.run(command, shell=True, check=True, stdout=fout, stderr=ferr)
+        with open(os.path.join(outpath, "stdout.txt"), 'w') as fout, open(os.path.join(outpath, "stderr.txt"), 'w') as ferr:
+            subprocess.run(command, check=True, stdout=fout, stderr=ferr)
     except Exception as e:
         print(e)
 

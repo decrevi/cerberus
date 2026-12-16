@@ -291,10 +291,10 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 				fasta[key] = value[0]
 				if value[1]:
 					NStats[key] = value[1]
-				set_add(step_curr, 6, "STEP 6: Metaome Stats")
-				readStats[key] = cerberus_metastats.getReadStats(value[0], config, Path(outpath, STEP[6], key))
 			elif func == "reformat":
 				fasta[key] = value
+			set_add(step_curr, 6, "STEP 6: Metaome Stats")
+			pipeline[cerberus_metastats.getReadStats.remote(fasta[key], config, Path(outpath, STEP[6], key))] = key
 			set_add(step_curr, 7, "STEP 7: ORF Finder")
 			if key.startswith("FragGeneScan_"):
 				pipeline[cerberus_genecall.findORF_fgs.remote(fasta[key], config, Path(outpath, STEP[7], key), reads=key in fastq)] = key
@@ -305,6 +305,8 @@ def run_jobs(fastq, fasta, amino, rollup, config, outpath):
 			elif key.startswith("phanotate_"):
 				pipeline[cerberus_genecall.findORF_phanotate.remote(fasta[key], config, Path(outpath, STEP[7], key), config['META'])] = key
 			groupORF += 1
+		if func == "getReadStats":
+			readStats[key] = value
 		if func.startswith("findORF_"):
 			orfs_found = True
 			if not value:

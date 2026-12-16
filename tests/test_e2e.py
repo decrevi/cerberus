@@ -144,6 +144,16 @@ def test_prodigal_run_finds_rw1_genes(prodigal_run):
     assert (df["product"] == "Hypothetical").sum() > 200  # most RW1 genes are not in TestDB
 
 
+def test_prodigal_run_metastats_without_remove_n(prodigal_run):
+    _, out = prodigal_run
+    if not (out / "step_06-metaomeQC" / "prodigal_RW1" / "read-stats.txt").exists():
+        pytest.skip("countAssembly.py (metaomestats) not found by Cerberus")
+    stats = (out / "step_10-visualizeData" / "prodigal_RW1" / "fasta_stats.txt").read_text()
+    assert "Total length of sequence:\t308429 bp" in stats
+    combined = pd.read_csv(out / "step_10-visualizeData" / "combined" / "stats.tsv", sep="\t", index_col=0)
+    assert "N50" in combined.index
+
+
 def test_prodigal_run_gff(prodigal_run):
     _, out = prodigal_run
     gff = (out / "final" / "gff" / "prodigal_RW1.gff").read_text()

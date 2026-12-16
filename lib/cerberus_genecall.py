@@ -59,10 +59,10 @@ def findORF_fgs(contig, config, subdir, reads=False):
         elif config['NANOPORE'] or config['PACBIO']:
             train = "454_30"
 
-    command = f"{config['EXE_FGS']} -p {config['CPUS']} -s {contig} -o {baseOut} -w {complete} -t {train}"
+    command = [config['EXE_FGS'], "-p", str(config['CPUS']), "-s", str(contig), "-o", str(baseOut), "-w", str(complete), "-t", train]
     try:
         with Path(path,"stdout.txt").open('w') as fout, Path(path,"stderr.txt").open('w') as ferr:
-            subprocess.run(command, shell=True, check=True, stdout=fout, stderr=ferr)
+            subprocess.run(command, check=True, stdout=fout, stderr=ferr)
     except Exception as e:
         print(e)
         return None

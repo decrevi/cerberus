@@ -6,6 +6,7 @@ Uses porechop
 
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import hydraMPP
 
@@ -26,19 +27,20 @@ def trimSingleRead(key_value, config, subdir):
     done.unlink(missing_ok=True)
     path.mkdir(exist_ok=True, parents=True)
 
-    adapters = "" if not config['ADAPTERS'] else f"--adapter_fasta {config['ADAPTERS']}"
+    adapters = ["--adapter_fasta", str(config['ADAPTERS'])] if config['ADAPTERS'] else []
 
     if config['NANOPORE']:
-        command = f"{config['EXE_PORECHOP']} -i {value} -o {trimmedRead} --threads {config['CPUS']}"
+        command = [config['EXE_PORECHOP'], "-i", str(value), "-o", str(trimmedRead), "--threads", str(config['CPUS'])]
     else:
-        command = f"{config['EXE_FASTP']} -i {value} -o {trimmedRead} -p 20 -M 30 -q 30 --low_complexity_filter {adapters} -h {path}/fastp.{key}.html -j {path}/fastp.{key}.json"
+        command = [config['EXE_FASTP'], "-i", str(value), "-o", str(trimmedRead), "-p", "20", "-M", "30", "-q", "30",
+                   "--low_complexity_filter", *adapters, "-h", str(path / f"fastp.{key}.html"), "-j", str(path / f"fastp.{key}.json")]
     try:
-        with open(f"{path}/stdout.txt", 'w') as fout, open(f"{path}/stderr.txt", 'w') as ferr:
-            subprocess.run(command, shell=True, check=True, stdout=fout, stderr=ferr)
+        with open(path / "stdout.txt", 'w') as fout, open(path / "stderr.txt", 'w') as ferr:
+            subprocess.run(command, check=True, stdout=fout, stderr=ferr)
     except Exception as e:
         # not marked complete, so a resumed run tries again
         print(e)
-        print(f"WARNING: Failed to trim '{key}', continuing with untrimmed reads. Command: {command}")
+        print(f"WARNING: Failed to trim '{key}', continuing with untrimmed reads. Command: {shlex.join(command)}")
         return value
 
     done.touch()
@@ -62,16 +64,18 @@ def trimPairedRead(key_value, config, subdir):
     done.unlink(missing_ok=True)
     path.mkdir(exist_ok=True, parents=True)
 
-    adapters = "" if not config['ADAPTERS'] else f"--adapter_fasta {config['ADAPTERS']}"
+    adapters = ["--adapter_fasta", str(config['ADAPTERS'])] if config['ADAPTERS'] else []
 
-    command = f"{config['EXE_FASTP']} -i {value[0]} -I {value[1]} -o {trimmedReads[0]} -O {trimmedReads[1]} -p 20 -M 30 -q 30 --low_complexity_filter {adapters} -h {path}/fastp.{key}.html -j {path}/fastp.{key}.json"
+    command = [config['EXE_FASTP'], "-i", str(value[0]), "-I", str(value[1]), "-o", str(trimmedReads[0]), "-O", str(trimmedReads[1]),
+               "-p", "20", "-M", "30", "-q", "30", "--low_complexity_filter", *adapters,
+               "-h", str(path / f"fastp.{key}.html"), "-j", str(path / f"fastp.{key}.json")]
     try:
-        with open(f"{path}/stdout.txt", 'w') as fout, open(f"{path}/stderr.txt", 'w') as ferr:
-            subprocess.run(command, shell=True, check=True, stdout=fout, stderr=ferr)
+        with open(path / "stdout.txt", 'w') as fout, open(path / "stderr.txt", 'w') as ferr:
+            subprocess.run(command, check=True, stdout=fout, stderr=ferr)
     except Exception as e:
         # not marked complete, so a resumed run tries again
         print(e)
-        print(f"WARNING: Failed to trim '{key}', continuing with untrimmed reads. Command: {command}")
+        print(f"WARNING: Failed to trim '{key}', continuing with untrimmed reads. Command: {shlex.join(command)}")
         return tuple(value)
 
     done.touch()

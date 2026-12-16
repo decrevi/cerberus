@@ -6,6 +6,7 @@ Uses flash [https://github.com/dstreett/FLASH2]
 import os
 import re
 from pathlib import Path
+import shutil
 import subprocess
 
 
@@ -16,7 +17,6 @@ def mergePairedEnd(pairedFastq, config, subdir):
     R1 = pairedFastq[0]
     R2 = pairedFastq[1]
     prefix = os.path.basename(R1)
-    merged = os.path.join(outpath, prefix.replace('_R1', '_merged'))
     merged = outpath / prefix.replace('_R1', '_merged')
 
     done = outpath / "complete"
@@ -43,12 +43,18 @@ def mergePairedEnd(pairedFastq, config, subdir):
     _99th = round(mu + (3*std))
     #print(R1, mu, var, std, _99th, max(lengths), file=sys.stderr)
 
-    command = f"{config['EXE_FLASH']} {R1} {R2} -d {outpath} -o {prefix} -M {_99th} --interleaved-output"
-    with open(f"{outpath}/stdout.txt", 'w') as fout, open(f"{outpath}/stderr.txt", 'w') as ferr:
-        subprocess.run(command, shell=True, check=True, stdout=fout, stderr=ferr)
+    command = [config['EXE_FLASH'], str(R1), str(R2), "-d", str(outpath), "-o", prefix, "-M", str(_99th), "--interleaved-output"]
+    with open(outpath / "stdout.txt", 'w') as fout, open(outpath / "stderr.txt", 'w') as ferr:
+        subprocess.run(command, check=True, stdout=fout, stderr=ferr)
 
-    command = f"cat {outpath}/*.fastq > {merged}"
-    subprocess.run(command, shell=True, check=True)
+    # combine FLASH's outputs (merged and not combined reads) into one file
+    parts = sorted(part for part in outpath.glob("*.fastq") if part != merged)
+    tmpfile = merged.with_suffix('.tmp')
+    with tmpfile.open('wb') as writer:
+        for part in parts:
+            with part.open('rb') as reader:
+                shutil.copyfileobj(reader, writer)
+    tmpfile.rename(merged)
 
     done.touch()
     return merged

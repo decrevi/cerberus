@@ -42,6 +42,8 @@
 - Fixed assembly statistics crashing when `countAssembly.py` fails or is missing
 - Fixed FASTQ conversion of headers without a description and repeated read names
 - Fixed `--remove-n-repeats` creating empty contigs
+- Fixed contig/read statistics (Metaome Stats: N50, GC, contig lengths) only being computed with `--remove-n-repeats`; they now run for every FASTA and FASTQ sample, in parallel with gene calling
+- Fixed external tools (fastp, porechop, FastQC, FLASH, FragGeneScanRs) failing on paths with spaces; commands no longer go through a shell
 - Fixed Phanotate GFF output always being empty
 - Fixed FragGeneScanRs running in complete-genome mode on reads
 - Fixed race conditions writing count tables for several databases at once

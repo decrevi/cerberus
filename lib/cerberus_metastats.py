@@ -6,9 +6,11 @@ Uses countAssembly.py (metaomestats)
 
 import subprocess
 from pathlib import Path
+import hydraMPP
 
 
 # Check contigs
+@hydraMPP.remote
 def getReadStats(contig, config:dict, subdir:Path):
     '''Run countAssembly.py on a FASTA file and return its report as text.
     Returns an empty string if the tool is missing or fails.'''

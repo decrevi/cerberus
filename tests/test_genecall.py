@@ -119,7 +119,7 @@ def test_findORF_fgs_mode(tmp_path, monkeypatch, reads, platform, expected):
     config = dict(REPLACE=False, ILLUMINA=False, NANOPORE=False, PACBIO=False, CPUS=2, EXE_FGS="FragGeneScanRs")
     config.update(platform)
     cerberus_genecall.findORF_fgs.func(tmp_path / "in.fna", config, tmp_path / "orf", reads=reads)
-    assert commands and commands[0].endswith(expected)
+    assert commands and " ".join(commands[0]).endswith(expected)
 
 
 # ---------- Phanotate (fake phanotate.py / genbank.py on PATH) ----------
