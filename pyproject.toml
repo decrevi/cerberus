@@ -59,7 +59,6 @@ version = { attr = "cerberus_x.__version__" } # lib/__init__.py
 [tool.setuptools.package-data]
 cerberus_x = [
     "*.css",
-    "*.js",
     "*.jpg",
     "*.yaml",
     "DB/*.tsv",

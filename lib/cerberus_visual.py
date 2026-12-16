@@ -9,11 +9,9 @@ import pandas as pd
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 import plotly.express as px
-import plotly.graph_objects as go
 import hydraMPP
 
 # global vars
-BAR_LIMIT = 10
 SUN_LIMIT = 15
 
 
@@ -148,74 +146,50 @@ def graphPCA(dfTables:dict):
     return figs
 
 
-########## Create Barchart Figures ##########
+########## Create Barchart Data ##########
+# The bar chart page draws one chart and drills down through the levels on click
+# (cerberus_report.write_barchart_html), so only the tree of counts is built here.
+
+def build_bar_tree(rollup_tsv, name:str) -> dict:
+    """Tree of counts from a rollup table (columns L1..Ln, ID, Function, Count).
+
+    Each row adds its Count to every node on its path: its levels, then
+    '<ID>: <Function>' as the leaf. An empty level with a filled one below it becomes
+    '(no L<n>)', so every step down the tree is one level; trailing empty levels are
+    skipped. Nodes are {"n": name, "c": count, "k": [children]}, children sorted by
+    count (largest first); leaves have no "k".
+    """
+    df = pd.read_csv(rollup_tsv, sep='\t', dtype=str, keep_default_na=False)
+    level_cols = [col for col in df.columns if re.fullmatch(r"L\d+", col)]
+    root = {"n": name, "c": 0, "k": {}}
+    for row in df.to_dict('records'):
+        count = int(float(row['Count'] or 0))
+        levels = [row[col] for col in level_cols]
+        while levels and not levels[-1]:
+            levels.pop()
+        path = [label or f"(no {col})" for label,col in zip(levels, level_cols)]
+        path.append(f"{row['ID']}: {row['Function']}" if row.get('Function') else row['ID'])
+        node = root
+        node["c"] += count
+        for label in path:
+            node = node["k"].setdefault(label, {"n": label, "c": 0, "k": {}})
+            node["c"] += count
+
+    def finish(node):
+        children = sorted(node.pop("k").values(), key=lambda child: child["c"], reverse=True)
+        if children:
+            node["k"] = [finish(child) for child in children]
+        return node
+    return finish(root)
+
+
 @hydraMPP.remote
-def graphBarcharts(rollup_files:dict, dfCounts):
-    dfCounts = dfCounts.copy()
-
-    # Set index for our dataframes
-    for dbName,table in dfCounts.items():
-        if not Path(table).exists():
-            continue
-        df = pd.read_csv(table, sep='\t')
-        dfCounts[dbName] = df.set_index('Name', inplace=False)
-    
-    # Recursively add branches to tree    
-    def buildTree(branch, cols, dbName):
-        if cols:
-            name = cols.pop(0)
-            while not name:
-                 name = cols.pop(0)
-            if name not in branch[0]:
-                branch[0][name] = ({}, 0) if not name else ({}, dfCounts[dbName].loc[name,'Count'])
-            buildTree(branch[0][name], cols, dbName)
-
-    # Add rows to tree
-    dbTrees = dict()
+def graphBarcharts(rollup_files:dict):
+    """Bar chart trees for one sample: {database: tree}, see build_bar_tree()."""
+    trees = dict()
     for dbName,filepath in rollup_files.items():
         try:
-            # keep empty cells as '' (not NaN, which is truthy)
-            df = pd.read_csv(filepath, sep='\t', dtype=str, keep_default_na=False)
-            level_cols = [(col, col[1:]) for col in df.columns if re.fullmatch(r"L\d+", col)]
-            tree = [dict(), 0]
-            for values in df.itertuples(index=False, name=None):
-                row = dict(zip(df.columns, values))
-                cols = [f"lvl{level}: {row[col]}" for col,level in level_cols if row[col]]
-                if row['Function']:
-                    cols.append(f"{row['ID']}: {row['Function']}")
-                    buildTree(tree, cols, dbName)
-            dbTrees[dbName] = tree[0]
+            trees[dbName] = build_bar_tree(filepath, dbName)
         except Exception as e:
             print(f"WARNING: could not create bar charts for {dbName}: {e}")
-
-    # Create Figures
-    figs = dict()
-    for dbName,tree in dbTrees.items():
-        figs[dbName] = createBarFigs(tree)
-
-    return figs, dbTrees
-
-
-##### Create Barchart Figures #####
-def createBarFigs(tree, level=1, name=""):
-    chart = {}
-    data = {}
-    for k,v in tree.items():
-        data[k] = v[1]
-        chart.update(createBarFigs(v[0], level+1, k)) # updating from empty dict does nothing
-    if len(data): #if no data at this level, just return the empty chart{}
-        title = f"Level {level}: {name}".strip().strip(':')
-        data = dict(sorted(data.items(), key=lambda item: item[1], reverse=True)[:BAR_LIMIT])
-        fig = go.Figure( # Create the figure of this level's data
-            layout={'title':title,
-                'yaxis_title':"KO Count"}, # TODO: Remove KO References from code
-            data=[go.Bar(x=list(data.keys()), y=list(data.values()))]
-            )
-        if max(data.values()) < 20: # to remove decimals from graph with low counts, let plotly decide tick marks otherwise
-            fig.update_yaxes(dtick=1)
-        fig.update_layout(dict(plot_bgcolor='White', paper_bgcolor='White'))
-        fig.update_xaxes(showline=True, linewidth=2, linecolor='black')
-        fig.update_yaxes( showline=True, linewidth=2, linecolor='black',
-                                    showgrid=True, gridwidth=1, gridcolor='LightGray')
-        chart[title] = fig
-    return chart
+    return trees

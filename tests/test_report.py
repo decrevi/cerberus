@@ -7,8 +7,23 @@ def test_stylesheet_loaded():
     assert cerberus_report.STYLESHEET.strip()
 
 
-def test_plotly_bundle_exists():
-    assert cerberus_report.PLOTLY.exists()
+def test_write_plotly_js(tmp_path):
+    """The report folder gets the plotly.js of the installed plotly package, once."""
+    import plotly.offline
+    js = cerberus_report.write_plotly_js(tmp_path)
+    assert js == tmp_path / cerberus_report.PLOTLY_JS
+    assert js.read_text() == plotly.offline.get_plotlyjs()
+    js.write_text("kept")
+    cerberus_report.write_plotly_js(tmp_path)
+    assert js.read_text() == "kept"
+
+
+def test_pages_load_plotly_from_report_folder():
+    """Pages one folder below the report folder use its plotly.js, with the matching CDN version as fallback."""
+    import plotly.offline
+    assert f'src="../{cerberus_report.PLOTLY_JS}"' in cerberus_report.PLOTLY_SCRIPT
+    assert f"plotly-{plotly.offline.get_plotlyjs_version()}.min.js" in cerberus_report.PLOTLY_SCRIPT
+    assert cerberus_report.PLOTLY_SCRIPT in cerberus_report.htmlHeader
 
 
 def test_icon_is_jpeg():

@@ -23,6 +23,12 @@
 - Removed the global suppression of Python warnings
 - Version defined once, in `cerberus_x.__version__` (read dynamically by `pyproject.toml` and `cerberus.py`)
 - The online database list is only used if it has md5 checksums; otherwise a valid local list, or the list included with Cerberus, is used. `--hmm` recognises databases from the list in `--db-path`
+- Bar chart reports restored to a single drill-down chart per database: click a bar to open its next level, with a path to go back up and a choice of how many bars to show
+  - replaces one pre-rendered figure per tree node (e.g. 367 figures and 3.4 MB for one genome with COG, now ~250 KB) and works offline with the bundled plotly.js
+  - counts are per branch (a level name under two parents is counted separately in each), and empty levels in the middle of a path show as `(no L<n>)`
+- HTML reports (bar charts, sunburst, PCA, stats) load plotly.js from the report folder, so they work offline
+  - it is the copy included with the installed plotly package, matching the figures it creates; the bundled plotly.js 2.0.0 was removed
+  - previously each figure added a script tag loading plotly.js from the internet, and the local copy was referenced from the wrong folder
 
 ### v1.5.1 Bug Fixes
 

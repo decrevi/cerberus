@@ -239,7 +239,13 @@ def test_prodigal_final_fasta(prodigal_run):
 
 def test_barcharts_written(protein_run):
     _, out = protein_run
-    assert (out / "step_10-visualizeData" / "Protein_COG_pc_Top10" / "barchart_TestDB.html").exists()
+    html = (out / "step_10-visualizeData" / "Protein_COG_pc_Top10" / "barchart_TestDB.html").read_text()
+    assert html.count('id="barchart"') == 1
+    assert all(cog in html for cog in COG_IDS)  # every annotated COG is in the drill-down data
+    assert (out / "step_10-visualizeData" / "plotly.min.js").exists()
+    sunburst = (out / "step_10-visualizeData" / "Protein_COG_pc_Top10" / "sunburst_TestDB.html").read_text()
+    assert 'src="../plotly.min.js"' in sunburst
+    assert sunburst.count('src="https://cdn.plot.ly') == 1  # only the fallback, no CDN script tag per figure
 
 
 # ---------- --hmmer-tsv ----------

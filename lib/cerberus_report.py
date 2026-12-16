@@ -6,12 +6,13 @@ from collections import OrderedDict
 import os
 from pathlib import Path
 import time
-import shutil
 import base64
+import json
 import re
 from dominate.util import raw
 import pandas as pd
 import plotly.express as px
+import plotly.offline
 import dominate
 from dominate.tags import *
 import csv
@@ -20,25 +21,31 @@ import hydraMPP
 from cerberus_x.cerberus_prostats import read_gff, match_gff
 
 
-# standard html header to include plotly script
-htmlHeader = [
-    '<html>',
-    '<head><meta charset="utf-8" />',
-    '    <script src="plotly-2.0.0.min.js"></script>',
-    '</head>',
-    '<body>\n']
+# plotly.js: the copy included with the installed plotly package (so it always matches the
+# figures plotly generates) is written once to the report folder, step_10-visualizeData/.
+# Every HTML page sits one folder below it, and loads the same version from the CDN if the
+# file is missing (e.g. a page copied elsewhere on its own).
+PLOTLY_JS = "plotly.min.js"
+PLOTLY_SCRIPT = (f'<script src="../{PLOTLY_JS}"></script>\n'
+    f'<script>if (!window.Plotly) document.write(\'<script src="https://cdn.plot.ly/plotly-{plotly.offline.get_plotlyjs_version()}.min.js"><\\/script>\');</script>\n')
 
-# TODO: Option for how to include plotly.js.
-# False uses script in <head>, 'cdn' loads from internet.
-# Can I use both???
-PLOTLY_SOURCE = 'cdn'
+# standard html header to include plotly script
+htmlHeader = ['<html>', '<head><meta charset="utf-8" />', PLOTLY_SCRIPT, '</head>', '<body>\n']
+
+
+def write_plotly_js(report_path) -> Path:
+    """Write plotly.js to the report folder (once) for the pages in its subfolders."""
+    outfile = Path(report_path, PLOTLY_JS)
+    if not outfile.exists():
+        outfile.parent.mkdir(parents=True, exist_ok=True)
+        outfile.write_text(plotly.offline.get_plotlyjs())
+    return outfile
 
 # Data resources
 #STYLESHEET = pkg.resource_stream('cerberus_x', 'style.css').read().decode()
 STYLESHEET = (Path(__file__).parent / "style.css").read_text()
 #ICON = base64.b64encode(pkg.resource_stream('cerberus_x', 'cerberus_logo.jpg').read()).decode()
 ICON = base64.b64encode((Path(__file__).parent / "cerberus_logo.jpg").read_bytes()).decode()
-PLOTLY = Path(__file__).parent / 'plotly-2.0.0.min.js'
 
 
 ######### Create Report ##########
@@ -46,7 +53,7 @@ def createReport(figSunburst, figCharts, subdir):
     path = Path(subdir)
     os.makedirs(path, exist_ok=True)
 
-    shutil.copy(PLOTLY, path)
+    write_plotly_js(path)
     
     # Sunburst HTML files
     for sample,figures in figSunburst.items():
@@ -55,17 +62,16 @@ def createReport(figSunburst, figCharts, subdir):
             with open(f"{outpath}/sunburst_{name}.html", 'w') as htmlOut:
                 htmlOut.write("\n".join(htmlHeader))
                 htmlOut.write(f"<H1>Sunburst summary of {name} Levels</H1>\n")
-                htmlFig = fig.to_html(full_html=False, include_plotlyjs=PLOTLY_SOURCE)
+                htmlFig = fig.to_html(full_html=False, include_plotlyjs=False)
                 htmlOut.write(htmlFig + '\n')
                 htmlOut.write("\n</body>\n</html>\n")
 
-    # Bar Charts
-    for sample,figures in figCharts.items():
+    # Bar Charts (one drill-down page per database)
+    for sample,trees in figCharts.items():
         outpath = os.path.join(path, sample)
-        for name,fig in figures[0].items():
+        for name,tree in trees.items():
             outfile = os.path.join(outpath, f"barchart_{name}.html")
-            write_HTML_files(outfile, fig, sample, name)
-        continue
+            write_barchart_html(outfile, tree, sample, name)
 
     return None
 
@@ -225,10 +231,11 @@ def write_Stats(outpath:os.PathLike, readStats:dict, protStats:dict, NStats:dict
         figPlots[key].write_image(os.path.join(outpath, "combined", "img", key+'.svg'))
 
     # Create HTML with Figures
+    write_plotly_js(outpath)
     with dominate.document(title='Stats Report') as doc:
         with doc.head:
             meta(charset="utf-8")
-            script(type="text/javascript", src="plotly-2.0.0.min.js")
+            raw(PLOTLY_SCRIPT)
             with style(type="text/css"):
                 raw('\n'+STYLESHEET)
         with div(cls="document", id="cerberus-summary"):
@@ -246,7 +253,7 @@ def write_Stats(outpath:os.PathLike, readStats:dict, protStats:dict, NStats:dict
             with div(h1("Summary"), cls="section", id="summary"):
                 for key,fig in figPlots.items():
                     with div(h2(f"{key}"), cls="section", id=f"{key}"):
-                        raw(fig.to_html(full_html=False, include_plotlyjs=PLOTLY_SOURCE))
+                        raw(fig.to_html(full_html=False, include_plotlyjs=False))
             with div(cls="section", id="downloads"):
                 h1("Downloads")
                 with div(cls="docutils container", id="attachments"):
@@ -268,6 +275,7 @@ def write_Stats(outpath:os.PathLike, readStats:dict, protStats:dict, NStats:dict
 def write_PCA(outpath, pcaFigures):
     # PCA Files
     os.makedirs(os.path.join(outpath), exist_ok=True)
+    write_plotly_js(Path(outpath).parent)
     for database,figures in pcaFigures.items():
         prefix = f"{outpath}/{database}"
         with open(prefix+"_PCA.html", 'w') as htmlOut:
@@ -277,7 +285,7 @@ def write_PCA(outpath, pcaFigures):
                 if type(fig) is pd.DataFrame:
                     fig.to_csv(f"{prefix}_{graph}.tsv", index=False, header=True, sep='\t')
                 else:
-                    htmlFig = fig.to_html(full_html=False, include_plotlyjs=PLOTLY_SOURCE)
+                    htmlFig = fig.to_html(full_html=False, include_plotlyjs=False)
                     htmlOut.write(htmlFig + '\n')
                     fig.write_image(os.path.join(outpath, "img", f"{database}_{graph}.svg"))
             htmlOut.write('\n</body>\n</html>\n')
@@ -306,59 +314,110 @@ def writeTables(table_path: os.PathLike, filePrefix: os.PathLike):
 
 
 ########## Write HTML Files ##########
-def write_HTML_files(outfile, figure, sample, name):
+BAR_LIMIT = 10 # bars shown at first; the page offers 10/25/50/all
+
+# Drill-down bar chart: one plot, redrawn for the node the user clicks into.
+# Loads plotly.js like the other pages (PLOTLY_SCRIPT).
+BARCHART_JS = """
+(function() {
+  var root = JSON.parse(document.getElementById("bar-data").textContent);
+  var path = [root];
+  var plot = document.getElementById("barchart");
+  var crumbs = document.getElementById("bar-path");
+  var info = document.getElementById("bar-info");
+  var limit = document.getElementById("bar-limit");
+
+  function shorten(text, n) { return text.length > n ? text.slice(0, n - 1) + "…" : text; }
+
+  function goTo(depth) { path = path.slice(0, depth + 1); render(); }
+
+  function render() {
+    var node = path[path.length - 1];
+    var kids = node.k || [];
+    var n = limit.value === "all" ? kids.length : Math.min(kids.length, +limit.value);
+    var shown = kids.slice(0, n);
+
+    crumbs.innerHTML = "";
+    path.forEach(function(p, depth) {
+      if (depth) crumbs.appendChild(document.createTextNode(" › "));
+      var item = document.createElement(depth < path.length - 1 ? "a" : "b");
+      item.textContent = depth ? p.n : p.n + " (all levels)";
+      if (depth < path.length - 1) { item.href = "#"; item.onclick = function(e) { e.preventDefault(); goTo(depth); }; }
+      crumbs.appendChild(item);
+    });
+    info.textContent = "Showing " + n + " of " + kids.length +
+      (kids.length === 1 ? " entry" : " entries") + " (total count " + node.c + "). " +
+      (path.length > 1 ? "Use the path above to go back up." : "");
+
+    // categories by index, so labels that shorten to the same text stay separate bars
+    var trace = {
+      type: "bar", orientation: "h",
+      x: shown.map(function(k) { return k.c; }),
+      y: shown.map(function(k, i) { return i; }),
+      customdata: shown.map(function(k) {
+        return [k.n, k.k ? "Click to see its " + k.k.length + " sub-level entr" + (k.k.length === 1 ? "y" : "ies") : "No further levels"];
+      }),
+      hovertemplate: "%{customdata[0]}<br>Count: %{x}<br>%{customdata[1]}<extra></extra>",
+      marker: { color: shown.map(function(k) { return k.k ? "#1f77b4" : "#9aa5b1"; }) }
+    };
+    var layout = {
+      height: Math.max(320, 30 * n + 140),
+      margin: { t: 30, r: 30 },
+      plot_bgcolor: "white", paper_bgcolor: "white",
+      xaxis: { title: { text: "Count" }, showline: true, linecolor: "black", gridcolor: "LightGray", rangemode: "tozero" },
+      yaxis: { autorange: "reversed", automargin: true, showline: true, linecolor: "black",
+               tickvals: trace.y, ticktext: shown.map(function(k) { return shorten(k.n, 60); }) }
+    };
+    if (n && Math.max.apply(null, trace.x) < 20) layout.xaxis.dtick = 1;
+    Plotly.react(plot, [trace], layout, { responsive: true, displaylogo: false });
+  }
+
+  render();
+  plot.on("plotly_click", function(event) {
+    var node = path[path.length - 1].k[event.points[0].pointIndex];
+    if (node && node.k) { path.push(node); render(); }
+  });
+  limit.onchange = render;
+})();
+"""
+
+
+def write_barchart_html(outfile, tree:dict, sample:str, name:str):
+    """Write the drill-down bar chart page for one database (tree from cerberus_visual.build_bar_tree)."""
     sample = re.sub(r'^[a-zA-Z]*_', '', sample)
-    with dominate.document(title=f'MetaCerberus: {name} - {sample}') as doc:
+    data = json.dumps(tree, separators=(',', ':')).replace('</', '<\\/')
+    with dominate.document(title=f'Cerberus: {name} - {sample}') as doc:
         with doc.head:
             meta(charset="utf-8")
-            script(type="text/javascript", src="plotly-2.0.0.min.js")
+            raw(PLOTLY_SCRIPT)
             with style(type="text/css"):
                 raw('\n'+STYLESHEET)
         with div(cls="document", id="cerberus-report"):
             # Header
             with h1(cls="title"):
                 img(src=f"data:image/png;base64,{ICON}", height="40")
-                a("METACERBERUS", cls="reference external", href="https://github.com/raw-lab/cerberus")
+                a("CERBERUS", cls="reference external", href="https://github.com/raw-lab/cerberus")
                 raw(f" - {name} Bar Graphs for '{sample}'")
             # Side Panel
             with div(cls="contents topic", id="contents"):
                 with ul(cls="simple"):
-                    li("(Bargraphs might take a few minutes to load)", cls="reference internal")
-                    li("*Clicking on a bar in the graph displays the next level.")
-                    li("The graph will cycle back to the first level after reaching the last level.")
+                    li("Click a blue bar to see the next level inside it. Grey bars have no further levels.")
+                    li("Use the path above the graph to go back up.")
+                    li("Hover over a bar for its full name and count.")
             # Main Content
-            with div(h1(f"{name} Levels"), cls="section", id="summary"):
-                levels = {}
-                for title, figure in figure.items():
-                    htmlFig = figure.to_html(full_html=False, include_plotlyjs=PLOTLY_SOURCE)
-                    try:
-                        id = re.search('<div id="([a-z0-9-]*)"', htmlFig).group(1)
-                    except:
-                        continue
-                    levels[id] = title
-                    display = "block" if title=="Level 1" else "none"
-                    htmlFig = htmlFig.replace('<div>', f'<div id="{title}" style="display:{display};">', 1)
-                    raw(htmlFig)
+            with div(cls="section", id="summary"):
+                h1(f"{name} Levels")
+                div(id="bar-path")
+                with p():
+                    span(id="bar-info")
+                    raw(" &nbsp; Show ")
+                    with select(id="bar-limit"):
+                        for value in ("10", "25", "50", "all"):
+                            option(value, value=value, selected=(value == str(BAR_LIMIT)))
+                div(id="barchart")
                 div(time.strftime("%Y-%m-%d", time.localtime()), cls="docutils container", id="metadata")
-            # Scripts
-            with script():
-                for id, title in levels.items():
-                    level = int(title.split(':')[0][-1])
-                    raw(f"""
-                document.getElementById("{id}").on('plotly_click', function(data){{
-                    var name = data.points[0].x;
-                    var id = "Level {level+1}: " + name
-                    element = document.getElementById(id)
-                    if (element !== null)
-                        element.style.display = "block";
-                    else
-                        document.getElementById("Level 1").style.display = "block";
-                    document.getElementById("{title}").style.display = "none";
-                    // Refresh size
-                    var event = document.createEvent("HTMLEvents");
-                    event.initEvent("resize", true, false);
-                    document.dispatchEvent(event);
-                }});""")
+            script(raw(data), type="application/json", id="bar-data")
+            script(raw(BARCHART_JS))
     with open(outfile, 'w') as writer:
         writer.write(doc.render())
     return

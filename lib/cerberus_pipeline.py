@@ -576,7 +576,7 @@ def report(outpath, config, dbHMM, fasta, amino, hmm_tsv, hmm_tsvs, hmmRollup, h
 
 	jobCharts = dict()
 	for key,value in hmmRollup.items():
-		jobCharts[cerberus_visual.graphBarcharts.remote(value, hmmCounts[key])] = key
+		jobCharts[cerberus_visual.graphBarcharts.remote(value)] = key
 
 	figCharts = {}
 	while(jobCharts):

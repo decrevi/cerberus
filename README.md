@@ -136,7 +136,7 @@ cerberus.py --download
 
 - We use Plotly to visualize the data
 - Once the program is finished running, the html reports containing the visuals will be saved to the _last_ step of the pipeline.
-- The HTML files require plotly.js to be present. One has been provided in the package and is saved to the report folder.
+- The HTML files require plotly.js. The copy included with the plotly package is saved to the report folder (`step_10-visualizeData/plotly.min.js`); pages copied elsewhere on their own load it from the internet instead.
 
 ## Annotation Rules
 
