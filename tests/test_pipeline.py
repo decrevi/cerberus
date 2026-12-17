@@ -47,3 +47,12 @@ def test_split_grouped_hits(tmp_path):
     assert outfiles["A"].read_text() == "p1\tQ1\t1e-5\np3\tQ3\t1e-5\n"
     assert outfiles["B"].read_text() == "p2\tQ2\t1e-5\n"
     assert outfiles["C"].read_text() == ""  # sample without hits still gets a file
+
+
+def test_largest_first(tmp_path):
+    sizes = {"small": 10, "large": 1000, "medium": 100}
+    files = {}
+    for key, size in sizes.items():
+        files[key] = tmp_path / f"{key}.faa"
+        files[key].write_text("M" * size)
+    assert list(pipeline.largest_first(files)) == ["large", "medium", "small"]

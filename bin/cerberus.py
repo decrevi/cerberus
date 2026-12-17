@@ -325,6 +325,9 @@ Example:
                 ext = os.path.splitext(file)[1]
                 if ext in FILES_AMINO:
                     args.protein.append(os.path.join(item, file))
+    # largest first, so a large sample doesn't run alone at the end (see largest_first())
+    #TODO: gene-called samples (--prodigal etc.) are searched as their gene calling finishes; needs benchmarks
+    amino = cerberus_pipeline.largest_first(amino)
     # Load prodigal-gv input
     for item in args.prodigalgv:
         item = os.path.abspath(os.path.expanduser(item))

@@ -69,6 +69,17 @@ def is_foam_twin(hmm:str, dbHMM:dict):
     return hmm.endswith("_FOAM") and hmm.removesuffix("_FOAM") + "_KEGG" in dbHMM
 
 
+def largest_first(files:dict) -> dict:
+	'''{key: path} sorted by file size, largest first.
+
+	HydraMPP starts jobs in the order they are submitted, so submitting the largest
+	samples first lets the smaller ones fill the other CPUs while they run, instead of
+	a large sample running alone at the end (5 proteomes x 4 databases: 784 s largest
+	first, 879 s smallest first).
+	'''
+	return dict(sorted(files.items(), key=lambda item: os.path.getsize(item[1]), reverse=True))
+
+
 def concat_files(parts:list, outfile:Path):
     '''Concatenate files (sorted by name) into outfile, written atomically.'''
     outfile.parent.mkdir(parents=True, exist_ok=True)

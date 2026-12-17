@@ -6,6 +6,7 @@
 
 - HMM databases are loaded into RAM once and shared by all workers; new `--low-ram` option reads them from file for each search instead
 - CPUs per HMMER search are spread over all samples, databases and nodes (was always 4)
+- `--protein` inputs are searched largest first, so a large sample doesn't run alone at the end while other CPUs sit idle
 - Bar chart reports restored to a single drill-down chart per database (click a bar to open its next level)
 - HTML reports load plotly.js from the report folder and work offline; removed the bundled plotly.js 2.0.0
 - `--hmmer-tsv` completed: annotate existing HMMER `--domtblout` results or Cerberus hit tables without searching (EXPERIMENTAL)
